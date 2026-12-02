@@ -344,7 +344,8 @@ async function submitAccountForm(page, buttonName, endpoint) {
     page.waitForResponse(
       (reply) =>
         reply.request().method() === 'POST' &&
-        new URL(reply.url()).pathname === `/api/v1/auth/${endpoint}`
+        new URL(reply.url()).pathname === `/api/v1/auth/${endpoint}`,
+      { timeout: 25_000 }
     ),
     page.getByRole('button', { name: buttonName, exact: true }).click(),
   ])
@@ -381,13 +382,19 @@ test('verifies email and resets a password through local SMTP and the browser', 
     return code
   })
   await test.step('verify the email through the browser', async () => {
+    const verification = page.getByLabel('One-Time Password')
+    await expect(verification).toBeVisible()
     await page.getByLabel('Email', { exact: true }).fill(account.email)
-    await page.getByLabel('One-Time Password').fill(otp)
+    await verification.fill(otp)
     await submitAccountForm(page, 'Verify', 'otp/verify')
     await expect(page).toHaveURL(/\/sign-in$/)
   })
   await test.step('request a password reset', async () => {
     await page.getByRole('link', { name: 'Forgot password?' }).click()
+    // The router keeps the sign-in form mounted while loading the next route.
+    await expect(
+      page.getByRole('button', { name: 'Continue', exact: true })
+    ).toBeVisible()
     await page.getByLabel('Email', { exact: true }).fill(account.email)
     await submitAccountForm(page, 'Continue', 'forgot-password')
   })
