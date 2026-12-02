@@ -1,6 +1,7 @@
 import z from 'zod'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 import { Apps } from '@/features/apps'
+import { canAdminister } from '@/features/auth/permissions'
 
 const appsSearchSchema = z.object({
   type: z
@@ -13,5 +14,8 @@ const appsSearchSchema = z.object({
 
 export const Route = createFileRoute('/_authenticated/apps/')({
   validateSearch: appsSearchSchema,
+  beforeLoad: ({ context }) => {
+    if (!canAdminister(context.user.role)) throw redirect({ to: '/403' })
+  },
   component: Apps,
 })

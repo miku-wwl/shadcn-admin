@@ -4,11 +4,13 @@ import { useState } from 'react'
 import { type Table } from '@tanstack/react-table'
 import { AlertTriangle } from 'lucide-react'
 import { toast } from 'sonner'
-import { sleep } from '@/lib/utils'
+import { errorMessage } from '@/lib/api-client'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { tasksApi, useTaskMutation } from '../api'
+import type { Task } from '../data/schema'
 
 type TaskMultiDeleteDialogProps<TData> = {
   open: boolean
@@ -27,31 +29,33 @@ export function TasksMultiDeleteDialog<TData>({
 
   const selectedRows = table.getFilteredSelectedRowModel().rows
 
-  const handleDelete = () => {
-    if (value.trim() !== CONFIRM_WORD) {
-      toast.error(`Please type "${CONFIRM_WORD}" to confirm.`)
+  const mutation = useTaskMutation(tasksApi.bulkDelete)
+
+  async function handleDelete() {
+    if (
+      value.trim() !== CONFIRM_WORD ||
+      mutation.isPending ||
+      !selectedRows.length
+    )
       return
+    try {
+      await mutation.mutateAsync(
+        selectedRows.map((row) => (row.original as Task).id)
+      )
+      setValue('')
+      table.resetRowSelection()
+      onOpenChange(false)
+      toast.success(`Deleted ${selectedRows.length} task(s)`)
+    } catch (error) {
+      toast.error(errorMessage(error))
     }
-
-    onOpenChange(false)
-
-    toast.promise(sleep(2000), {
-      loading: 'Deleting tasks...',
-      success: () => {
-        setValue('')
-        table.resetRowSelection()
-        return `Deleted ${selectedRows.length} ${
-          selectedRows.length > 1 ? 'tasks' : 'task'
-        }`
-      },
-      error: 'Error',
-    })
   }
 
   return (
     <ConfirmDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(state) => !mutation.isPending && onOpenChange(state)}
+      isLoading={mutation.isPending}
       form='tasks-multi-delete-form'
       disabled={value.trim() !== CONFIRM_WORD}
       title={

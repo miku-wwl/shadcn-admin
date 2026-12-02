@@ -3,7 +3,8 @@ import { useForm } from 'react-hook-form'
 import { ChevronDownIcon } from '@radix-ui/react-icons'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { fonts } from '@/config/fonts'
-import { showSubmittedData } from '@/lib/show-submitted-data'
+import { toast } from 'sonner'
+import { applyFormError } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
 import { useFont } from '@/context/font-provider'
 import { useTheme } from '@/context/theme-provider'
@@ -18,6 +19,9 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { FormServerError } from '@/components/form-server-error'
+import { RequestState } from '@/components/request-state'
+import { type Settings, useSaveSettings, useSettings } from '../api'
 
 const appearanceFormSchema = z.object({
   theme: z.enum(['light', 'dark']),
@@ -27,27 +31,42 @@ const appearanceFormSchema = z.object({
 type AppearanceFormValues = z.infer<typeof appearanceFormSchema>
 
 export function AppearanceForm() {
-  const { font, setFont } = useFont()
-  const { theme, setTheme } = useTheme()
-
-  // This can come from your database or API.
-  const defaultValues: Partial<AppearanceFormValues> = {
-    theme: theme as 'light' | 'dark',
-    font,
+  const query = useSettings('appearance')
+  if (!query.data) {
+    return (
+      <RequestState
+        pending={query.isPending}
+        error={query.error}
+        retry={() => void query.refetch()}
+      />
+    )
   }
+  return <AppearanceFields initial={query.data} />
+}
+
+function AppearanceFields({ initial }: { initial: Settings['appearance'] }) {
+  const save = useSaveSettings('appearance')
+  const { font, setFont } = useFont()
+  const { resolvedTheme, setTheme } = useTheme()
 
   const form = useForm<AppearanceFormValues>({
     resolver: zodResolver(appearanceFormSchema),
-    defaultValues,
+    defaultValues: {
+      theme: initial.theme ?? resolvedTheme,
+      font: initial.font ?? font,
+    },
   })
 
-  function onSubmit(data: AppearanceFormValues) {
-    if (data.font != font) setFont(data.font)
-    if (data.theme != theme) setTheme(data.theme)
-
-    showSubmittedData(data)
+  async function onSubmit(data: AppearanceFormValues) {
+    try {
+      await save.mutateAsync(data)
+      setFont(data.font)
+      setTheme(data.theme)
+      toast.success('Appearance preferences saved')
+    } catch (error) {
+      applyFormError(form, error)
+    }
   }
-
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className='space-y-8'>
@@ -95,7 +114,7 @@ export function AppearanceForm() {
               <FormMessage />
               <RadioGroup
                 onValueChange={field.onChange}
-                defaultValue={field.value}
+                value={field.value}
                 className='grid max-w-md grid-cols-2 gap-8 pt-2'
               >
                 <FormItem>
@@ -155,7 +174,12 @@ export function AppearanceForm() {
           )}
         />
 
-        <Button type='submit'>Update preferences</Button>
+        <FormServerError
+          message={form.formState.errors.root?.server?.message}
+        />
+        <Button type='submit' disabled={form.formState.isSubmitting}>
+          {form.formState.isSubmitting ? 'Saving…' : 'Update preferences'}
+        </Button>
       </form>
     </Form>
   )

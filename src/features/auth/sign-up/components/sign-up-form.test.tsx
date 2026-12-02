@@ -1,6 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { apiReply } from '@/test-utils/api'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, type RenderResult } from 'vitest-browser-react'
 import { type Locator, userEvent } from 'vitest/browser'
+import { api } from '@/lib/api-client'
 import { SignUpForm } from './sign-up-form'
 
 const FORM_MESSAGES = {
@@ -10,13 +12,11 @@ const FORM_MESSAGES = {
   passwordMismatch: "Passwords don't match.",
 } as const
 
-const toastPromise = vi.hoisted(() =>
-  vi.fn((p: Promise<unknown>, opts: { success?: () => unknown }) => {
-    p.then(() => opts.success?.())
-  })
-)
-
-vi.mock('sonner', () => ({ toast: { promise: toastPromise } }))
+const navigate = vi.fn()
+vi.mock('@tanstack/react-router', async (original) => {
+  const actual = await original<typeof import('@tanstack/react-router')>()
+  return { ...actual, useNavigate: () => navigate }
+})
 
 describe('SignUpForm', () => {
   let screen: RenderResult
@@ -26,17 +26,14 @@ describe('SignUpForm', () => {
   let submitButton: Locator
 
   beforeEach(async () => {
-    vi.clearAllMocks()
+    vi.restoreAllMocks()
+    navigate.mockClear()
 
     screen = await render(<SignUpForm />)
     emailInput = screen.getByRole('textbox', { name: /^Email$/i })
     passwordInput = screen.getByLabelText(/^Password$/i)
     confirmPasswordInput = screen.getByLabelText(/^Confirm Password$/i)
     submitButton = screen.getByRole('button', { name: /^Create Account$/i })
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
   })
 
   it('renders fields and submit button', async () => {
@@ -62,8 +59,8 @@ describe('SignUpForm', () => {
 
   it('shows a mismatch error when passwords do not match', async () => {
     await userEvent.fill(emailInput, 'a@b.com')
-    await userEvent.fill(passwordInput, '1234567')
-    await userEvent.fill(confirmPasswordInput, '7654321')
+    await userEvent.fill(passwordInput, 'Verification123!')
+    await userEvent.fill(confirmPasswordInput, 'Different123!')
 
     await userEvent.click(submitButton)
     await expect
@@ -71,18 +68,27 @@ describe('SignUpForm', () => {
       .toBeInTheDocument()
   })
 
-  it('disables submit while submitting and re-enables after timeout', async () => {
-    vi.useFakeTimers()
+  it('disables submit until the registration request completes', async () => {
+    let finish = () => {}
+    vi.spyOn(api, 'post').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve(apiReply(undefined))
+        })
+    )
 
     await userEvent.fill(emailInput, 'a@b.com')
-    await userEvent.fill(passwordInput, '1234567')
-    await userEvent.fill(confirmPasswordInput, '1234567')
-
+    await userEvent.fill(passwordInput, 'Verification123!')
+    await userEvent.fill(confirmPasswordInput, 'Verification123!')
     await userEvent.click(submitButton)
     await expect.element(submitButton).toBeDisabled()
 
-    await vi.advanceTimersByTimeAsync(2000)
+    finish()
     await expect.element(submitButton).toBeEnabled()
-    expect(toastPromise).toHaveBeenCalledOnce()
+    expect(api.post).toHaveBeenCalledExactlyOnceWith('/auth/register', {
+      email: 'a@b.com',
+      password: 'Verification123!',
+    })
+    expect(navigate).toHaveBeenCalledWith({ to: '/otp' })
   })
 })

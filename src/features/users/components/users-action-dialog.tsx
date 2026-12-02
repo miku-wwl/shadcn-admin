@@ -3,7 +3,9 @@
 import { z } from 'zod'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { showSubmittedData } from '@/lib/show-submitted-data'
+import { toast } from 'sonner'
+import { useAuthStore } from '@/stores/auth-store'
+import { applyFormError } from '@/lib/api-client'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -22,8 +24,10 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { FormServerError } from '@/components/form-server-error'
 import { PasswordInput } from '@/components/password-input'
 import { SelectDropdown } from '@/components/select-dropdown'
+import { roleOptions, usersApi, useUserMutation } from '../api'
 import { roles } from '../data/data'
 import { type User } from '../data/schema'
 
@@ -31,13 +35,17 @@ const formSchema = z
   .object({
     firstName: z.string().min(1, 'First Name is required.'),
     lastName: z.string().min(1, 'Last Name is required.'),
-    username: z.string().min(1, 'Username is required.'),
+    username: z
+      .string()
+      .min(2, 'Username must be at least 2 characters.')
+      .max(30),
     phoneNumber: z.string().min(1, 'Phone number is required.'),
     email: z.email({
       error: (iss) => (iss.input === '' ? 'Email is required.' : undefined),
     }),
     password: z.string().transform((pwd) => pwd.trim()),
     role: z.string().min(1, 'Role is required.'),
+    status: z.enum(['active', 'inactive', 'invited', 'suspended']).optional(),
     confirmPassword: z.string().transform((pwd) => pwd.trim()),
     isEdit: z.boolean(),
   })
@@ -54,10 +62,10 @@ const formSchema = z
   .refine(
     ({ isEdit, password }) => {
       if (isEdit && !password) return true
-      return password.length >= 8
+      return password.length >= 12
     },
     {
-      message: 'Password must be at least 8 characters long.',
+      message: 'Password must be at least 12 characters long.',
       path: ['password'],
     }
   )
@@ -127,10 +135,35 @@ export function UsersActionDialog({
         },
   })
 
-  const onSubmit = (values: UserForm) => {
-    form.reset()
-    showSubmittedData(values)
-    onOpenChange(false)
+  const actorRole = useAuthStore((state) => state.auth.user?.role)
+  const mutation = useUserMutation(
+    ({
+      isEdit: _isEdit,
+      confirmPassword: _confirmation,
+      password,
+      status,
+      ...fields
+    }: UserForm) =>
+      currentRow
+        ? usersApi.update(currentRow.id, {
+            ...fields,
+            ...(password && { password }),
+          })
+        : usersApi.create({ ...fields, password })
+  )
+  const pending = form.formState.isSubmitting
+
+  async function onSubmit(values: UserForm) {
+    try {
+      await mutation.mutateAsync(values)
+      form.reset()
+      toast.success(currentRow ? 'User updated' : 'User created')
+      onOpenChange(false)
+    } catch (error) {
+      applyFormError(form, error)
+    } finally {
+      mutation.reset()
+    }
   }
 
   const isPasswordTouched = !!form.formState.dirtyFields.password
@@ -139,6 +172,7 @@ export function UsersActionDialog({
     <Dialog
       open={open}
       onOpenChange={(state) => {
+        if (pending) return
         form.reset()
         onOpenChange(state)
       }}
@@ -264,15 +298,43 @@ export function UsersActionDialog({
                       onValueChange={field.onChange}
                       placeholder='Select a role'
                       className='col-span-4'
-                      items={roles.map(({ label, value }) => ({
-                        label,
-                        value,
-                      }))}
+                      items={roleOptions(actorRole, roles).map(
+                        ({ label, value }) => ({
+                          label,
+                          value,
+                        })
+                      )}
                     />
                     <FormMessage className='col-span-4 col-start-3' />
                   </FormItem>
                 )}
               />
+              {currentRow && (
+                <FormField
+                  control={form.control}
+                  name='status'
+                  render={({ field }) => (
+                    <FormItem className='grid grid-cols-6 items-center gap-x-4 gap-y-1'>
+                      <FormLabel className='col-span-2 text-end'>
+                        Status
+                      </FormLabel>
+                      <SelectDropdown
+                        defaultValue={field.value}
+                        onValueChange={field.onChange}
+                        className='col-span-4'
+                        items={[
+                          ...(currentRow.status === 'invited'
+                            ? [{ label: 'Invited', value: 'invited' }]
+                            : [{ label: 'Active', value: 'active' }]),
+                          { label: 'Inactive', value: 'inactive' },
+                          { label: 'Suspended', value: 'suspended' },
+                        ]}
+                      />
+                      <FormMessage className='col-span-4 col-start-3' />
+                    </FormItem>
+                  )}
+                />
+              )}
               <FormField
                 control={form.control}
                 name='password'
@@ -312,12 +374,15 @@ export function UsersActionDialog({
                   </FormItem>
                 )}
               />
+              <FormServerError
+                message={form.formState.errors.root?.server?.message}
+              />
             </form>
           </Form>
         </div>
         <DialogFooter>
-          <Button type='submit' form='user-form'>
-            Save changes
+          <Button type='submit' form='user-form' disabled={pending}>
+            {pending ? 'Saving…' : 'Save changes'}
           </Button>
         </DialogFooter>
       </DialogContent>

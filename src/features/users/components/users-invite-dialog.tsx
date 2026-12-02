@@ -2,7 +2,9 @@ import { z } from 'zod'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { MailPlus, Send } from 'lucide-react'
-import { showSubmittedData } from '@/lib/show-submitted-data'
+import { toast } from 'sonner'
+import { useAuthStore } from '@/stores/auth-store'
+import { applyFormError } from '@/lib/api-client'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -23,7 +25,9 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { FormServerError } from '@/components/form-server-error'
 import { SelectDropdown } from '@/components/select-dropdown'
+import { roleOptions, usersApi, useUserMutation } from '../api'
 import { roles } from '../data/data'
 
 const formSchema = z.object({
@@ -32,7 +36,7 @@ const formSchema = z.object({
       iss.input === '' ? 'Please enter an email to invite.' : undefined,
   }),
   role: z.string().min(1, 'Role is required.'),
-  desc: z.string().optional(),
+  desc: z.string().max(1000).optional(),
 })
 
 type UserInviteForm = z.infer<typeof formSchema>
@@ -51,16 +55,26 @@ export function UsersInviteDialog({
     defaultValues: { email: '', role: '', desc: '' },
   })
 
-  const onSubmit = (values: UserInviteForm) => {
-    form.reset()
-    showSubmittedData(values)
-    onOpenChange(false)
+  const actorRole = useAuthStore((state) => state.auth.user?.role)
+  const mutation = useUserMutation(usersApi.invite)
+  const pending = form.formState.isSubmitting
+
+  async function onSubmit({ email, role, desc }: UserInviteForm) {
+    try {
+      await mutation.mutateAsync({ email, role, message: desc })
+      form.reset()
+      toast.success('Invitation queued for email delivery')
+      onOpenChange(false)
+    } catch (error) {
+      applyFormError(form, error)
+    }
   }
 
   return (
     <Dialog
       open={open}
       onOpenChange={(state) => {
+        if (pending) return
         form.reset()
         onOpenChange(state)
       }}
@@ -108,10 +122,12 @@ export function UsersInviteDialog({
                     defaultValue={field.value}
                     onValueChange={field.onChange}
                     placeholder='Select a role'
-                    items={roles.map(({ label, value }) => ({
-                      label,
-                      value,
-                    }))}
+                    items={roleOptions(actorRole, roles).map(
+                      ({ label, value }) => ({
+                        label,
+                        value,
+                      })
+                    )}
                   />
                   <FormMessage />
                 </FormItem>
@@ -134,14 +150,19 @@ export function UsersInviteDialog({
                 </FormItem>
               )}
             />
+            <FormServerError
+              message={form.formState.errors.root?.server?.message}
+            />
           </form>
         </Form>
         <DialogFooter className='gap-y-2'>
           <DialogClose asChild>
-            <Button variant='outline'>Cancel</Button>
+            <Button variant='outline' disabled={pending}>
+              Cancel
+            </Button>
           </DialogClose>
-          <Button type='submit' form='user-invite-form'>
-            Invite <Send />
+          <Button type='submit' form='user-invite-form' disabled={pending}>
+            {pending ? 'Sending…' : 'Invite'} <Send />
           </Button>
         </DialogFooter>
       </DialogContent>

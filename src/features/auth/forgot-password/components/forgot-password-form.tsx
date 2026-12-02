@@ -1,11 +1,10 @@
-import { useState } from 'react'
 import { z } from 'zod'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useNavigate } from '@tanstack/react-router'
 import { ArrowRight, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { sleep, cn } from '@/lib/utils'
+import { applyFormError } from '@/lib/api-client'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
   Form,
@@ -16,6 +15,8 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { FormServerError } from '@/components/form-server-error'
+import { authApi } from '../../api'
 
 const formSchema = z.object({
   email: z.email({
@@ -27,27 +28,21 @@ export function ForgotPasswordForm({
   className,
   ...props
 }: React.HTMLAttributes<HTMLFormElement>) {
-  const navigate = useNavigate()
-  const [isLoading, setIsLoading] = useState(false)
-
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
     defaultValues: { email: '' },
   })
 
-  function onSubmit(data: z.infer<typeof formSchema>) {
-    setIsLoading(true)
+  const isLoading = form.formState.isSubmitting
 
-    toast.promise(sleep(2000), {
-      loading: 'Sending email...',
-      success: () => {
-        setIsLoading(false)
-        form.reset()
-        navigate({ to: '/otp' })
-        return `Email sent to ${data.email}`
-      },
-      error: 'Error',
-    })
+  async function onSubmit(data: z.infer<typeof formSchema>) {
+    try {
+      await authApi.forgot(data.email)
+      form.reset()
+      toast.success('If the account is eligible, a reset link will be sent.')
+    } catch (error) {
+      applyFormError(form, error)
+    }
   }
 
   return (
@@ -69,6 +64,9 @@ export function ForgotPasswordForm({
               <FormMessage />
             </FormItem>
           )}
+        />
+        <FormServerError
+          message={form.formState.errors.root?.server?.message}
         />
         <Button className='mt-2' disabled={isLoading}>
           Continue

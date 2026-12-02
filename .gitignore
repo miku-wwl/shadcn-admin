@@ -32,3 +32,9 @@ dist-ssr
 # Vitest artifacts (browser screenshots/attachments)
 **/__screenshots__/
 .vitest-attachments/
+# Local build and acceptance artifacts
+/backend/target/
+/playwright-report/
+/test-results/
+.env.*
+!.env.example

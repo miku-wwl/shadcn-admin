@@ -77,6 +77,7 @@ export function TasksTable({ data }: DataTableProps) {
       globalFilter,
       pagination,
     },
+    getRowId: (task) => task.id,
     enableRowSelection: true,
     onRowSelectionChange: setRowSelection,
     onSortingChange: setSorting,

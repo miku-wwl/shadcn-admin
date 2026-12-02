@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { apiReply } from '@/test-utils/api'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, type RenderResult } from 'vitest-browser-react'
 import { type Locator, userEvent } from 'vitest/browser'
-import { showSubmittedData } from '@/lib/show-submitted-data'
+import { api } from '@/lib/api-client'
 import { OtpForm } from './otp-form'
 
 const navigate = vi.fn()
@@ -11,23 +12,19 @@ vi.mock('@tanstack/react-router', async (orig) => {
   return { ...actual, useNavigate: () => navigate }
 })
 
-vi.mock('@/lib/show-submitted-data', () => ({ showSubmittedData: vi.fn() }))
-
 describe('OtpForm', () => {
   let screen: RenderResult
   let otpInput: Locator
   let verifyButton: Locator
 
   beforeEach(async () => {
-    vi.clearAllMocks()
+    vi.restoreAllMocks()
+    navigate.mockClear()
+    vi.spyOn(api, 'post').mockResolvedValue(apiReply(undefined))
 
     screen = await render(<OtpForm />)
     otpInput = screen.getByLabelText(/^One-Time Password$/i)
     verifyButton = screen.getByRole('button', { name: /^Verify$/i })
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
   })
 
   it('disables Verify until 6 digits are entered', async () => {
@@ -40,16 +37,29 @@ describe('OtpForm', () => {
     await expect.element(verifyButton).toBeEnabled()
   })
 
-  it('submits the OTP and navigates after timeout', async () => {
-    vi.useFakeTimers()
-
+  it('verifies the code through the API before routing to sign-in', async () => {
+    await userEvent.fill(screen.getByLabelText(/^Email$/i), 'a@example.com')
     await userEvent.fill(otpInput, '123456')
     await userEvent.click(verifyButton)
 
-    expect(showSubmittedData).toHaveBeenCalledOnce()
-    expect(showSubmittedData).toHaveBeenCalledWith({ otp: '123456' })
+    await vi.waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith('/auth/otp/verify', {
+        email: 'a@example.com',
+        otp: '123456',
+      })
+    )
+    await vi.waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith({ to: '/sign-in' })
+    )
+  })
 
-    await vi.advanceTimersByTimeAsync(1000)
-    expect(navigate).toHaveBeenCalledWith({ to: '/' })
+  it('requests a new code for the submitted address', async () => {
+    await userEvent.fill(screen.getByLabelText(/^Email$/i), 'a@example.com')
+    await userEvent.click(screen.getByRole('button', { name: /resend/i }))
+    await vi.waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith('/auth/otp/resend', {
+        email: 'a@example.com',
+      })
+    )
   })
 })

@@ -1,6 +1,10 @@
+import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useLocation } from '@tanstack/react-router'
-import { useAuthStore } from '@/stores/auth-store'
+import { toast } from 'sonner'
+import { ApiError, errorMessage } from '@/lib/api-client'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { authApi, safeRedirect, setSession } from '@/features/auth/api'
 
 interface SignOutDialogProps {
   open: boolean
@@ -10,23 +14,34 @@ interface SignOutDialogProps {
 export function SignOutDialog({ open, onOpenChange }: SignOutDialogProps) {
   const navigate = useNavigate()
   const location = useLocation()
-  const { auth } = useAuthStore()
+  const client = useQueryClient()
+  const [pending, setPending] = useState(false)
 
-  const handleSignOut = () => {
-    auth.reset()
-    // Preserve current location for redirect after sign-in
-    const currentPath = location.href
-    navigate({
-      to: '/sign-in',
-      search: { redirect: currentPath },
-      replace: true,
-    })
+  async function handleSignOut() {
+    setPending(true)
+    try {
+      await authApi.logout().catch((error: unknown) => {
+        if (!(error instanceof ApiError) || error.status !== 401) throw error
+      })
+      await setSession(client, null)
+      onOpenChange(false)
+      await navigate({
+        to: '/sign-in',
+        search: { redirect: safeRedirect(location.href) },
+        replace: true,
+      })
+    } catch (error) {
+      toast.error(errorMessage(error))
+    } finally {
+      setPending(false)
+    }
   }
 
   return (
     <ConfirmDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(state) => !pending && onOpenChange(state)}
+      isLoading={pending}
       title='Sign out'
       desc='Are you sure you want to sign out? You will need to sign in again to access your account.'
       confirmText='Sign out'

@@ -1,0 +1,17 @@
+.git
+.github
+.vscode
+.env
+.env.*
+**/node_modules
+**/dist
+**/target
+**/.pnpm-store
+**/*.log
+coverage
+test-results
+playwright-report
+.vitest-attachments
+**/__screenshots__
+docs
+e2e

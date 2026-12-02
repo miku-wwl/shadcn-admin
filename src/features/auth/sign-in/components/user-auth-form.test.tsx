@@ -1,6 +1,13 @@
+import {
+  apiReply,
+  renderWithQuery as render,
+  testAdmin,
+} from '@/test-utils/api'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, type RenderResult } from 'vitest-browser-react'
+import { type RenderResult } from 'vitest-browser-react'
 import { type Locator, userEvent } from 'vitest/browser'
+import { useAuthStore } from '@/stores/auth-store'
+import { api, ApiError } from '@/lib/api-client'
 import { UserAuthForm } from './user-auth-form'
 
 const FORM_MESSAGES = {
@@ -10,18 +17,6 @@ const FORM_MESSAGES = {
 } as const
 
 const navigate = vi.fn()
-const setUserMock = vi.fn()
-const setAccessTokenMock = vi.fn()
-
-vi.mock('@/stores/auth-store', () => ({
-  useAuthStore: () => ({
-    auth: {
-      setUser: setUserMock,
-      setAccessToken: setAccessTokenMock,
-    },
-  }),
-}))
-
 vi.mock('@tanstack/react-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tanstack/react-router')>()
   return {
@@ -44,12 +39,17 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
   }
 })
 
-vi.mock('@/lib/utils', async (orig) => ({
-  ...(await orig()),
-  sleep: vi.fn(() => Promise.resolve()),
-}))
-
 describe('UserAuthForm', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    navigate.mockClear()
+    useAuthStore.getState().auth.reset()
+    vi.spyOn(api, 'post').mockResolvedValue(apiReply(testAdmin))
+    vi.spyOn(api, 'get').mockResolvedValue(
+      apiReply({ headerName: 'X-CSRF-TOKEN', token: 'test' })
+    )
+  })
+
   describe('Rendering without redirectTo', () => {
     let screen: RenderResult
     let emailInput: Locator
@@ -58,7 +58,6 @@ describe('UserAuthForm', () => {
     let forgotPasswordLink: Locator
 
     beforeEach(async () => {
-      vi.clearAllMocks()
       screen = await render(<UserAuthForm />)
       emailInput = screen.getByRole('textbox', { name: /^Email$/i })
       passwordInput = screen.getByLabelText(/^Password$/i)
@@ -90,27 +89,22 @@ describe('UserAuthForm', () => {
 
       await userEvent.click(signInButton)
 
-      await vi.waitFor(() => expect(setUserMock).toHaveBeenCalledOnce())
-      expect(setUserMock).toHaveBeenCalledWith(
-        expect.objectContaining({
+      await vi.waitFor(() =>
+        expect(api.post).toHaveBeenCalledWith('/auth/login', {
           email: 'a@b.com',
-          accountNo: expect.any(String),
-          role: expect.any(Array),
-          exp: expect.any(Number),
+          password: '1234567',
         })
       )
-      expect(setAccessTokenMock).toHaveBeenCalledOnce()
-      expect(setAccessTokenMock).toHaveBeenCalledWith('mock-access-token')
-
       await vi.waitFor(() =>
-        expect(navigate).toHaveBeenCalledWith({ to: '/', replace: true })
+        expect(useAuthStore.getState().auth.user).toEqual(testAdmin)
+      )
+      await vi.waitFor(() =>
+        expect(navigate).toHaveBeenCalledWith({ href: '/', replace: true })
       )
     })
   })
 
   it('navigates to redirectTo when provided', async () => {
-    vi.clearAllMocks()
-
     const { getByRole, getByLabelText } = await render(
       <UserAuthForm redirectTo='/settings' />
     )
@@ -120,14 +114,32 @@ describe('UserAuthForm', () => {
 
     await userEvent.click(getByRole('button', { name: /Sign in/i }))
 
-    await vi.waitFor(() => expect(setUserMock).toHaveBeenCalledOnce())
-    expect(setAccessTokenMock).toHaveBeenCalledOnce()
+    await vi.waitFor(() =>
+      expect(useAuthStore.getState().auth.user).toEqual(testAdmin)
+    )
 
     await vi.waitFor(() =>
       expect(navigate).toHaveBeenCalledWith({
-        to: '/settings',
+        href: '/settings',
         replace: true,
       })
     )
+  })
+
+  it('keeps entered values after a rejected login', async () => {
+    vi.mocked(api.post).mockRejectedValue(
+      new ApiError('Invalid email or password.', 401)
+    )
+    const screen = await render(<UserAuthForm />)
+    const email = screen.getByLabelText(/^Email$/i)
+    await userEvent.fill(email, 'a@b.com')
+    await userEvent.fill(screen.getByLabelText(/^Password$/i), '1234567')
+    await userEvent.click(screen.getByRole('button', { name: /^Sign in$/i }))
+    await expect
+      .element(screen.getByRole('alert'))
+      .toHaveTextContent('Invalid email or password.')
+    await expect.element(email).toHaveValue('a@b.com')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(useAuthStore.getState().auth.user).toBeNull()
   })
 })

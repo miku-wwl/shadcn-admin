@@ -1,10 +1,10 @@
-/// <reference types="vitest/config" />
 import path from 'path'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
 import { playwright } from '@vitest/browser-playwright'
+import { configDefaults } from 'vitest/config'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -21,7 +21,20 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  server: {
+    proxy: {
+      '/api': {
+        target: process.env.VITE_API_PROXY_TARGET ?? 'http://127.0.0.1:8081',
+        xfwd: true,
+      },
+    },
+  },
+  optimizeDeps: {
+    entries: ['index.html'],
+    include: ['@tanstack/react-query'],
+  },
   test: {
+    exclude: [...configDefaults.exclude, 'e2e/**'],
     silent: 'passed-only',
     unstubEnvs: true,
     browser: {

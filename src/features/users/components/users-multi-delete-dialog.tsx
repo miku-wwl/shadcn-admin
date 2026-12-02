@@ -4,11 +4,13 @@ import { useState } from 'react'
 import { type Table } from '@tanstack/react-table'
 import { AlertTriangle } from 'lucide-react'
 import { toast } from 'sonner'
-import { sleep } from '@/lib/utils'
+import { errorMessage } from '@/lib/api-client'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { usersApi, useUserMutation } from '../api'
+import type { User } from '../data/schema'
 
 type UserMultiDeleteDialogProps<TData> = {
   open: boolean
@@ -27,31 +29,34 @@ export function UsersMultiDeleteDialog<TData>({
 
   const selectedRows = table.getFilteredSelectedRowModel().rows
 
-  const handleDelete = () => {
-    if (value.trim() !== CONFIRM_WORD) {
-      toast.error(`Please type "${CONFIRM_WORD}" to confirm.`)
+  const mutation = useUserMutation(usersApi.bulkDelete)
+
+  async function handleDelete() {
+    if (
+      value.trim() !== CONFIRM_WORD ||
+      mutation.isPending ||
+      !selectedRows.length
+    )
       return
+    try {
+      await mutation.mutateAsync({
+        ids: selectedRows.map((row) => (row.original as User).id),
+        confirmation: CONFIRM_WORD,
+      })
+      setValue('')
+      table.resetRowSelection()
+      onOpenChange(false)
+      toast.success(`Deleted ${selectedRows.length} user(s)`)
+    } catch (error) {
+      toast.error(errorMessage(error))
     }
-
-    onOpenChange(false)
-
-    toast.promise(sleep(2000), {
-      loading: 'Deleting users...',
-      success: () => {
-        setValue('')
-        table.resetRowSelection()
-        return `Deleted ${selectedRows.length} ${
-          selectedRows.length > 1 ? 'users' : 'user'
-        }`
-      },
-      error: 'Error',
-    })
   }
 
   return (
     <ConfirmDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(state) => !mutation.isPending && onOpenChange(state)}
+      isLoading={mutation.isPending}
       form='users-multi-delete-form'
       disabled={value.trim() !== CONFIRM_WORD}
       title={

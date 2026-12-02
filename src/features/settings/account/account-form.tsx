@@ -1,8 +1,10 @@
 import { z } from 'zod'
+import { format } from 'date-fns'
 import { useForm } from 'react-hook-form'
 import { CaretSortIcon, CheckIcon } from '@radix-ui/react-icons'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { showSubmittedData } from '@/lib/show-submitted-data'
+import { toast } from 'sonner'
+import { applyFormError } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -29,6 +31,9 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover'
 import { DatePicker } from '@/components/date-picker'
+import { FormServerError } from '@/components/form-server-error'
+import { RequestState } from '@/components/request-state'
+import { type AccountSettings, useSaveSettings, useSettings } from '../api'
 
 const languages = [
   { label: 'English', value: 'en' },
@@ -49,26 +54,47 @@ const accountFormSchema = z.object({
     .min(2, 'Name must be at least 2 characters.')
     .max(30, 'Name must not be longer than 30 characters.'),
   dob: z.date('Please select your date of birth.'),
-  language: z.string('Please select a language.'),
+  language: z.enum(
+    languages.map(({ value }) => value),
+    'Please select a language.'
+  ),
 })
 
 type AccountFormValues = z.infer<typeof accountFormSchema>
 
-// This can come from your database or API.
-const defaultValues: Partial<AccountFormValues> = {
-  name: '',
+export function AccountForm() {
+  const query = useSettings('account')
+  if (!query.data) {
+    return (
+      <RequestState
+        pending={query.isPending}
+        error={query.error}
+        retry={() => void query.refetch()}
+      />
+    )
+  }
+  return <AccountFields initial={query.data} />
 }
 
-export function AccountForm() {
+function AccountFields({ initial }: { initial: AccountSettings }) {
+  const save = useSaveSettings('account')
   const form = useForm<AccountFormValues>({
     resolver: zodResolver(accountFormSchema),
-    defaultValues,
+    defaultValues: {
+      ...initial,
+      dob: initial.dob ? new Date(`${initial.dob}T00:00:00`) : undefined,
+    },
   })
 
-  function onSubmit(data: AccountFormValues) {
-    showSubmittedData(data)
-  }
+  async function onSubmit(data: AccountFormValues) {
+    try {
+      await save.mutateAsync({ ...data, dob: format(data.dob, 'yyyy-MM-dd') })
 
+      toast.success('Account settings saved')
+    } catch (error) {
+      applyFormError(form, error)
+    }
+  }
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className='space-y-8'>
@@ -82,8 +108,7 @@ export function AccountForm() {
                 <Input placeholder='Your name' {...field} />
               </FormControl>
               <FormDescription>
-                This is the name that will be displayed on your profile and in
-                emails.
+                This name appears in the administration sidebar.
               </FormDescription>
               <FormMessage />
             </FormItem>
@@ -166,7 +191,12 @@ export function AccountForm() {
             </FormItem>
           )}
         />
-        <Button type='submit'>Update account</Button>
+        <FormServerError
+          message={form.formState.errors.root?.server?.message}
+        />
+        <Button type='submit' disabled={form.formState.isSubmitting}>
+          {form.formState.isSubmitting ? 'Saving…' : 'Update account'}
+        </Button>
       </form>
     </Form>
   )

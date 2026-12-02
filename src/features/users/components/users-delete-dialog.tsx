@@ -2,11 +2,13 @@
 
 import { useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
-import { showSubmittedData } from '@/lib/show-submitted-data'
+import { toast } from 'sonner'
+import { errorMessage } from '@/lib/api-client'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { usersApi, useUserMutation } from '../api'
 import { type User } from '../data/schema'
 
 type UserDeleteDialogProps = {
@@ -22,17 +24,28 @@ export function UsersDeleteDialog({
 }: UserDeleteDialogProps) {
   const [value, setValue] = useState('')
 
-  const handleDelete = () => {
-    if (value.trim() !== currentRow.username) return
+  const mutation = useUserMutation(usersApi.remove)
 
-    onOpenChange(false)
-    showSubmittedData(currentRow, 'The following user has been deleted:')
+  async function handleDelete() {
+    if (value.trim() !== currentRow.username || mutation.isPending) return
+    try {
+      await mutation.mutateAsync({
+        id: currentRow.id,
+        confirmation: value.trim(),
+      })
+      setValue('')
+      onOpenChange(false)
+      toast.success('User deleted')
+    } catch (error) {
+      toast.error(errorMessage(error))
+    }
   }
 
   return (
     <ConfirmDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(state) => !mutation.isPending && onOpenChange(state)}
+      isLoading={mutation.isPending}
       form='users-delete-form'
       disabled={value.trim() !== currentRow.username}
       title={

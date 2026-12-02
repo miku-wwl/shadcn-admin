@@ -2,46 +2,130 @@ name: Continuous Integration
 
 on:
   push:
-    branches:
-      - main
-
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
-  install-lint-build:
+  frontend-quality:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 15
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v6
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 24.23.0
+      - run: pnpm --version
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm test:browser:install
+      - run: pnpm test
+      - run: pnpm build
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: frontend-browser-failures
+          path: |
+            src/**/__screenshots__/
+            .vitest-attachments/
+          if-no-files-found: ignore
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+  backend-unit-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+      - run: ./mvnw -B -ntp clean verify
+        working-directory: backend
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: backend-test-reports
+          path: backend/target/surefire-reports/
+          if-no-files-found: ignore
 
-      - name: Lint the code
-        run: pnpm lint
-
-      # - name: Analyze unused files and dependencies
-      #   run: pnpm knip
-
-      - name: Run Prettier check
-        run: pnpm format:check
-
-      - name: Install browsers
-        run: pnpm test:browser:install
-
-      - name: Run tests
-        run: pnpm test
-
-      - name: Build the project
-        run: pnpm build
+  fullstack-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      COMPOSE_PROJECT_NAME: shadcn-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      SPRING_PROFILES_ACTIVE: demo
+      REGISTRATION_ENABLED: 'true'
+      ADMIN_EMAIL: ci-admin@example.invalid
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.23.0
+      - name: Generate ephemeral test credentials
+        shell: bash
+        run: |
+          for variable in POSTGRES_PASSWORD ADMIN_PASSWORD APP_TOKEN_SECRET; do
+            value=$(openssl rand -hex 24)
+            echo "::add-mask::$value"
+            printf '%s=%s\n' "$variable" "$value" >> "$GITHUB_ENV"
+          done
+      - name: Install browser tooling
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm test:browser:install
+      - name: Build both Docker image targets
+        run: |
+          docker compose --profile mail config --quiet
+          docker compose --profile mail build
+      - name: Start and check the Compose stack
+        run: |
+          docker compose --profile mail up -d --wait
+          curl --fail --silent http://127.0.0.1:8080/healthz
+          curl --fail --silent http://127.0.0.1:8080/actuator/health/readiness
+          curl --fail --silent http://127.0.0.1:8080/actuator/health/liveness
+      - name: Test real browser workflows and local SMTP
+        run: pnpm test:e2e
+      - name: Verify persistence across a PostgreSQL and backend restart
+        shell: bash
+        run: |
+          snapshot() {
+            docker compose exec -T postgres psql -U shadcn -d shadcn -Atc \
+              "SELECT
+                (SELECT count(*) FROM users),
+                (SELECT count(*) FROM messages),
+                (SELECT count(*) FROM user_settings),
+                (SELECT md5(string_agg(id || ':' || title, ',' ORDER BY id)) FROM tasks);"
+          }
+          before=$(snapshot)
+          test -n "$before"
+          docker compose restart postgres backend
+          docker compose --profile mail up -d --wait
+          after=$(snapshot)
+          test "$before" = "$after"
+          curl --fail --silent http://127.0.0.1:8080/actuator/health/readiness
+      - name: Capture Compose logs
+        if: failure()
+        run: docker compose --profile mail logs --no-color > compose.log
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: fullstack-acceptance-failures
+          path: |
+            compose.log
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+      - name: Stop the isolated Compose stack
+        if: always()
+        run: |
+          if [ -n "$POSTGRES_PASSWORD" ]; then
+            docker compose --profile mail down
+          fi

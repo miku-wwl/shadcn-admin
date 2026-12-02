@@ -17,6 +17,7 @@
     "test:ui": "vitest --ui --browser.headless",
     "test:browser": "vitest",
     "test:coverage": "vitest run --coverage --browser.headless",
+    "test:e2e": "playwright test --config e2e/playwright.config.mjs",
     "test:browser:install": "playwright install chromium --with-deps"
   },
   "dependencies": {

@@ -1,14 +1,21 @@
 import { useState } from 'react'
+import {
+  apiReply,
+  renderWithQuery as render,
+  testAdmin,
+} from '@/test-utils/api'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render } from 'vitest-browser-react'
 import { userEvent } from 'vitest/browser'
-import { showSubmittedData } from '@/lib/show-submitted-data'
+import { useAuthStore } from '@/stores/auth-store'
+import { api } from '@/lib/api-client'
 import { UsersInviteDialog } from './users-invite-dialog'
 
-vi.mock('@/lib/show-submitted-data', () => ({ showSubmittedData: vi.fn() }))
-
 describe('UsersInviteDialog', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    useAuthStore.getState().auth.setUser(testAdmin)
+    vi.spyOn(api, 'post').mockResolvedValue(apiReply(undefined))
+  })
 
   it('renders the dialog title and description', async () => {
     const { getByRole, getByText } = await render(
@@ -34,7 +41,7 @@ describe('UsersInviteDialog', () => {
     const closeButton = getByRole('button', { name: /Close/i })
     await userEvent.click(closeButton)
 
-    expect(onOpenChange).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledOnce())
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
@@ -47,7 +54,7 @@ describe('UsersInviteDialog', () => {
     const cancelButton = getByRole('button', { name: /Cancel/i })
     await userEvent.click(cancelButton)
 
-    expect(onOpenChange).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledOnce())
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
@@ -121,7 +128,7 @@ describe('UsersInviteDialog', () => {
     await expect.element(descInput).toHaveValue('')
   })
 
-  it('shows submitted data when the form is submitted successfully', async () => {
+  it('submits the invitation address, role and optional message', async () => {
     const onOpenChange = vi.fn()
     const { getByRole } = await render(
       <UsersInviteDialog open onOpenChange={onOpenChange} />
@@ -144,14 +151,14 @@ describe('UsersInviteDialog', () => {
     const submitButton = getByRole('button', { name: /Invite/i })
     await userEvent.click(submitButton)
 
-    expect(onOpenChange).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledOnce())
     expect(onOpenChange).toHaveBeenCalledWith(false)
 
-    expect(showSubmittedData).toHaveBeenCalledOnce()
-    expect(showSubmittedData).toHaveBeenCalledWith({
+    expect(api.post).toHaveBeenCalledOnce()
+    expect(api.post).toHaveBeenCalledWith('/users/invitations', {
       email: EMAIL_VALUE,
       role: ROLE_VALUE,
-      desc: DESC_VALUE,
+      message: DESC_VALUE,
     })
   })
 })

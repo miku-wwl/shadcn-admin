@@ -1,6 +1,9 @@
 import { DotsHorizontalIcon } from '@radix-ui/react-icons'
 import { type Row } from '@tanstack/react-table'
 import { Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
+import { useAuthStore } from '@/stores/auth-store'
+import { errorMessage } from '@/lib/api-client'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -15,6 +18,8 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { canManageTasks } from '@/features/auth/permissions'
+import { tasksApi, useTaskMutation } from '../api'
 import { labels } from '../data/data'
 import { taskSchema } from '../data/schema'
 import { useTasks } from './tasks-provider'
@@ -29,6 +34,11 @@ export function DataTableRowActions<TData>({
   const task = taskSchema.parse(row.original)
 
   const { setOpen, setCurrentRow } = useTasks()
+  const manage = canManageTasks(useAuthStore((state) => state.auth.user?.role))
+  const labelChange = useTaskMutation((label: string) =>
+    tasksApi.update(task.id, { label })
+  )
+  if (!manage) return null
 
   return (
     <DropdownMenu modal={false}>
@@ -56,9 +66,21 @@ export function DataTableRowActions<TData>({
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>Labels</DropdownMenuSubTrigger>
           <DropdownMenuSubContent>
-            <DropdownMenuRadioGroup value={task.label}>
+            <DropdownMenuRadioGroup
+              value={task.label}
+              onValueChange={(label) =>
+                labelChange.mutate(label, {
+                  onSuccess: () => toast.success('Task label updated'),
+                  onError: (error) => toast.error(errorMessage(error)),
+                })
+              }
+            >
               {labels.map((label) => (
-                <DropdownMenuRadioItem key={label.value} value={label.value}>
+                <DropdownMenuRadioItem
+                  key={label.value}
+                  value={label.value}
+                  disabled={labelChange.isPending}
+                >
                   {label.label}
                 </DropdownMenuRadioItem>
               ))}

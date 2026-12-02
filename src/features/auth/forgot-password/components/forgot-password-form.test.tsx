@@ -1,19 +1,9 @@
+import { apiReply } from '@/test-utils/api'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, type RenderResult } from 'vitest-browser-react'
 import { userEvent, type Locator } from 'vitest/browser'
+import { api } from '@/lib/api-client'
 import { ForgotPasswordForm } from './forgot-password-form'
-
-const navigateMock = vi.fn()
-
-vi.mock('@tanstack/react-router', async (orig) => {
-  const actual = await orig<typeof import('@tanstack/react-router')>()
-  return { ...actual, useNavigate: () => navigateMock }
-})
-
-vi.mock('@/lib/utils', async (orig) => ({
-  ...(await orig()),
-  sleep: vi.fn(() => Promise.resolve()),
-}))
 
 describe('ForgotPasswordForm', () => {
   let screen: RenderResult
@@ -21,7 +11,8 @@ describe('ForgotPasswordForm', () => {
   let continueButton: Locator
 
   beforeEach(async () => {
-    vi.clearAllMocks()
+    vi.restoreAllMocks()
+    vi.spyOn(api, 'post').mockResolvedValue(apiReply(undefined))
 
     screen = await render(<ForgotPasswordForm />)
     emailInput = screen.getByRole('textbox', { name: /^Email$/i })
@@ -40,12 +31,14 @@ describe('ForgotPasswordForm', () => {
       .toBeInTheDocument()
   })
 
-  it('resets the form and navigates to /otp on success', async () => {
+  it('requests a reset link and clears the form after success', async () => {
     await userEvent.fill(emailInput, 'a@b.com')
     await userEvent.click(continueButton)
 
     await vi.waitFor(() =>
-      expect(navigateMock).toHaveBeenCalledWith({ to: '/otp' })
+      expect(api.post).toHaveBeenCalledWith('/auth/forgot-password', {
+        email: 'a@b.com',
+      })
     )
 
     // Form should reset on success

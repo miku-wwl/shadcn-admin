@@ -1,8 +1,8 @@
 import { z } from 'zod'
 import { useFieldArray, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Link } from '@tanstack/react-router'
-import { showSubmittedData } from '@/lib/show-submitted-data'
+import { toast } from 'sonner'
+import { applyFormError } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -23,19 +23,23 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { FormServerError } from '@/components/form-server-error'
+import { RequestState } from '@/components/request-state'
+import { type Settings, useSaveSettings, useSettings } from '../api'
 
 const profileFormSchema = z.object({
   username: z
     .string('Please enter your username.')
     .min(2, 'Username must be at least 2 characters.')
     .max(30, 'Username must not be longer than 30 characters.'),
-  email: z.email({
-    error: (iss) =>
-      iss.input === undefined
-        ? 'Please select an email to display.'
-        : undefined,
-  }),
-  bio: z.string().max(160).min(4),
+  email: z.email().nullable(),
+  bio: z
+    .string()
+    .max(160)
+    .refine(
+      (text) => !text.trim() || text.trim().length >= 4,
+      'Enter at least 4 characters.'
+    ),
   urls: z
     .array(
       z.object({
@@ -47,19 +51,25 @@ const profileFormSchema = z.object({
 
 type ProfileFormValues = z.infer<typeof profileFormSchema>
 
-// This can come from your database or API.
-const defaultValues: Partial<ProfileFormValues> = {
-  bio: 'I own a computer.',
-  urls: [
-    { value: 'https://shadcn.com' },
-    { value: 'http://twitter.com/shadcn' },
-  ],
+export function ProfileForm() {
+  const query = useSettings('profile')
+  if (!query.data) {
+    return (
+      <RequestState
+        pending={query.isPending}
+        error={query.error}
+        retry={() => void query.refetch()}
+      />
+    )
+  }
+  return <ProfileFields initial={query.data} />
 }
 
-export function ProfileForm() {
+function ProfileFields({ initial }: { initial: Settings['profile'] }) {
+  const save = useSaveSettings('profile')
   const form = useForm<ProfileFormValues>({
     resolver: zodResolver(profileFormSchema),
-    defaultValues,
+    defaultValues: initial,
     mode: 'onChange',
   })
 
@@ -68,12 +78,19 @@ export function ProfileForm() {
     control: form.control,
   })
 
+  async function onSubmit(data: ProfileFormValues) {
+    try {
+      const saved = await save.mutateAsync(data)
+      form.reset(saved)
+
+      toast.success('Profile saved')
+    } catch (error) {
+      applyFormError(form, error)
+    }
+  }
   return (
     <Form {...form}>
-      <form
-        onSubmit={form.handleSubmit((data) => showSubmittedData(data))}
-        className='space-y-8'
-      >
+      <form onSubmit={form.handleSubmit(onSubmit)} className='space-y-8'>
         <FormField
           control={form.control}
           name='username'
@@ -85,7 +102,7 @@ export function ProfileForm() {
               </FormControl>
               <FormDescription>
                 This is your public display name. It can be your real name or a
-                pseudonym. You can only change this once every 30 days.
+                pseudonym.
               </FormDescription>
               <FormMessage />
             </FormItem>
@@ -97,21 +114,26 @@ export function ProfileForm() {
           render={({ field }) => (
             <FormItem>
               <FormLabel>Email</FormLabel>
-              <Select onValueChange={field.onChange} defaultValue={field.value}>
+              <Select
+                onValueChange={(value) => field.onChange(value || null)}
+                value={field.value ?? ''}
+                disabled={!initial.verifiedEmails.length}
+              >
                 <FormControl>
                   <SelectTrigger>
-                    <SelectValue placeholder='Select a verified email to display' />
+                    <SelectValue placeholder='No verified email' />
                   </SelectTrigger>
                 </FormControl>
                 <SelectContent>
-                  <SelectItem value='m@example.com'>m@example.com</SelectItem>
-                  <SelectItem value='m@google.com'>m@google.com</SelectItem>
-                  <SelectItem value='m@support.com'>m@support.com</SelectItem>
+                  {initial.verifiedEmails.map((email) => (
+                    <SelectItem key={email} value={email}>
+                      {email}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
               <FormDescription>
-                You can manage verified email addresses in your{' '}
-                <Link to='/'>email settings</Link>.
+                Your verified account email is available for display.
               </FormDescription>
               <FormMessage />
             </FormItem>
@@ -131,8 +153,7 @@ export function ProfileForm() {
                 />
               </FormControl>
               <FormDescription>
-                You can <span>@mention</span> other users and organizations to
-                link to them.
+                A short description for your profile.
               </FormDescription>
               <FormMessage />
             </FormItem>
@@ -165,12 +186,18 @@ export function ProfileForm() {
             variant='outline'
             size='sm'
             className='mt-2'
+            disabled={fields.length >= 10}
             onClick={() => append({ value: '' })}
           >
             Add URL
           </Button>
         </div>
-        <Button type='submit'>Update profile</Button>
+        <FormServerError
+          message={form.formState.errors.root?.server?.message}
+        />
+        <Button type='submit' disabled={form.formState.isSubmitting}>
+          {form.formState.isSubmitting ? 'Saving…' : 'Update profile'}
+        </Button>
       </form>
     </Form>
   )

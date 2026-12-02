@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { showSubmittedData } from '@/lib/show-submitted-data'
+import { toast } from 'sonner'
+import { applyFormError } from '@/lib/api-client'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -21,6 +22,8 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { FormServerError } from '@/components/form-server-error'
+import { tasksApi, useTaskMutation } from '../api'
 
 const formSchema = z.object({
   file: z
@@ -29,8 +32,12 @@ const formSchema = z.object({
       message: 'Please upload a file.',
     })
     .refine(
-      (files) => ['text/csv'].includes(files?.[0]?.type),
+      (files) => !!files?.[0]?.name.toLowerCase().endsWith('.csv'),
       'Please upload csv format.'
+    )
+    .refine(
+      (files) => files[0]?.size <= 2 * 1024 * 1024,
+      'The CSV file must be at most 2 MB.'
     ),
 })
 
@@ -50,24 +57,25 @@ export function TasksImportDialog({
 
   const fileRef = form.register('file')
 
-  const onSubmit = () => {
-    const file = form.getValues('file')
+  const mutation = useTaskMutation(tasksApi.import)
+  const pending = form.formState.isSubmitting
 
-    if (file && file[0]) {
-      const fileDetails = {
-        name: file[0].name,
-        size: file[0].size,
-        type: file[0].type,
-      }
-      showSubmittedData(fileDetails, 'You have imported the following file:')
+  async function onSubmit({ file }: z.infer<typeof formSchema>) {
+    try {
+      const { imported } = await mutation.mutateAsync(file[0])
+      toast.success(`Imported ${imported} task(s)`)
+      form.reset()
+      onOpenChange(false)
+    } catch (error) {
+      applyFormError(form, error)
     }
-    onOpenChange(false)
   }
 
   return (
     <Dialog
       open={open}
       onOpenChange={(val) => {
+        if (pending) return
         onOpenChange(val)
         form.reset()
       }}
@@ -76,7 +84,8 @@ export function TasksImportDialog({
         <DialogHeader className='text-start'>
           <DialogTitle>Import Tasks</DialogTitle>
           <DialogDescription>
-            Import tasks quickly from a CSV file.
+            Include title, status, label and priority columns. The id column is
+            optional.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -90,7 +99,7 @@ export function TasksImportDialog({
                   <FormControl>
                     <Input
                       type='file'
-                      accept='text/csv'
+                      accept='.csv,text/csv'
                       {...fileRef}
                       className='h-8 py-0'
                     />
@@ -99,14 +108,19 @@ export function TasksImportDialog({
                 </FormItem>
               )}
             />
+            <FormServerError
+              message={form.formState.errors.root?.server?.message}
+            />
           </form>
         </Form>
         <DialogFooter className='gap-2'>
           <DialogClose asChild>
-            <Button variant='outline'>Close</Button>
+            <Button variant='outline' disabled={pending}>
+              Close
+            </Button>
           </DialogClose>
-          <Button type='submit' form='task-import-form'>
-            Import
+          <Button type='submit' form='task-import-form' disabled={pending}>
+            {pending ? 'Importing…' : 'Import'}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -1,0 +1,6 @@
+services:
+  backend:
+    ports:
+      - '127.0.0.1:${BACKEND_DEV_PORT:-8081}:8081'
+    environment:
+      OPENAPI_ENABLED: 'true'

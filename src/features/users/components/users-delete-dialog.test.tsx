@@ -1,12 +1,10 @@
 import { useState } from 'react'
+import { apiReply, renderWithQuery as render } from '@/test-utils/api'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render } from 'vitest-browser-react'
 import { userEvent } from 'vitest/browser'
-import { showSubmittedData } from '@/lib/show-submitted-data'
+import { api } from '@/lib/api-client'
 import { type User } from '../data/schema'
 import { UsersDeleteDialog } from './users-delete-dialog'
-
-vi.mock('@/lib/show-submitted-data', () => ({ showSubmittedData: vi.fn() }))
 
 const MOCK_USER: User = {
   id: 'user-delete-test',
@@ -22,7 +20,10 @@ const MOCK_USER: User = {
 }
 
 describe('UsersDeleteDialog', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.spyOn(api, 'delete').mockResolvedValue(apiReply(undefined))
+  })
 
   it('renders the dialog with the correct title, description, input and buttons', async () => {
     const { getByText, getByRole } = await render(
@@ -78,7 +79,7 @@ describe('UsersDeleteDialog', () => {
     const cancelButton = getByRole('button', { name: /Cancel/i })
     await userEvent.click(cancelButton)
 
-    expect(onOpenChange).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledOnce())
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
@@ -115,7 +116,7 @@ describe('UsersDeleteDialog', () => {
     await expect.element(usernameInput).toHaveValue('')
   })
 
-  it('shows the submitted data when deleted successfully', async () => {
+  it('deletes the selected user only after username confirmation', async () => {
     const onOpenChange = vi.fn()
     const { getByRole } = await render(
       <UsersDeleteDialog
@@ -136,13 +137,12 @@ describe('UsersDeleteDialog', () => {
 
     await userEvent.click(deleteButton)
 
-    expect(onOpenChange).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledOnce())
     expect(onOpenChange).toHaveBeenCalledWith(false)
 
-    expect(showSubmittedData).toHaveBeenCalledOnce()
-    expect(showSubmittedData).toHaveBeenCalledWith(
-      MOCK_USER,
-      'The following user has been deleted:'
+    expect(api.delete).toHaveBeenCalledExactlyOnceWith(
+      `/users/${MOCK_USER.id}`,
+      { data: { confirmation: MOCK_USER.username } }
     )
   })
 
@@ -166,13 +166,12 @@ describe('UsersDeleteDialog', () => {
 
     await userEvent.keyboard('{Enter}')
 
-    expect(onOpenChange).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledOnce())
     expect(onOpenChange).toHaveBeenCalledWith(false)
 
-    expect(showSubmittedData).toHaveBeenCalledOnce()
-    expect(showSubmittedData).toHaveBeenCalledWith(
-      MOCK_USER,
-      'The following user has been deleted:'
+    expect(api.delete).toHaveBeenCalledExactlyOnceWith(
+      `/users/${MOCK_USER.id}`,
+      { data: { confirmation: MOCK_USER.username } }
     )
   })
 })

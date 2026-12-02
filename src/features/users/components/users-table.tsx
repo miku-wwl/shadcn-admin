@@ -11,6 +11,7 @@ import {
   getSortedRowModel,
   useReactTable,
 } from '@tanstack/react-table'
+import { useAuthStore } from '@/stores/auth-store'
 import { cn } from '@/lib/utils'
 import { type NavigateFn, useTableUrlState } from '@/hooks/use-table-url-state'
 import {
@@ -22,6 +23,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { DataTablePagination, DataTableToolbar } from '@/components/data-table'
+import { canAdminister, canManageUser } from '@/features/auth/permissions'
 import { roles } from '../data/data'
 import { type User } from '../data/schema'
 import { DataTableBulkActions } from './data-table-bulk-actions'
@@ -35,6 +37,7 @@ type DataTableProps = {
 
 export function UsersTable({ data, search, navigate }: DataTableProps) {
   // Local UI-only states
+  const actor = useAuthStore((state) => state.auth.user)
   const [rowSelection, setRowSelection] = useState({})
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
   const [sorting, setSorting] = useState<SortingState>([])
@@ -74,7 +77,10 @@ export function UsersTable({ data, search, navigate }: DataTableProps) {
       columnFilters,
       columnVisibility,
     },
-    enableRowSelection: true,
+    getRowId: (user) => user.id,
+    enableRowSelection: (row) =>
+      canManageUser(actor?.role, row.original.role) &&
+      row.original.id !== actor?.id,
     onPaginationChange,
     onColumnFiltersChange,
     onRowSelectionChange: setRowSelection,
@@ -188,7 +194,7 @@ export function UsersTable({ data, search, navigate }: DataTableProps) {
         </Table>
       </div>
       <DataTablePagination table={table} className='mt-auto' />
-      <DataTableBulkActions table={table} />
+      {canAdminister(actor?.role) && <DataTableBulkActions table={table} />}
     </div>
   )
 }

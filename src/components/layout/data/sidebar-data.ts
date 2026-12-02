@@ -18,33 +18,18 @@ import {
   Users,
   MessagesSquare,
   ShieldCheck,
-  AudioWaveform,
   Command,
-  GalleryVerticalEnd,
 } from 'lucide-react'
+import type { Role } from '@/stores/auth-store'
+import { canAdminister, canReadUsers } from '@/features/auth/permissions'
 import { type SidebarData } from '../types'
 
 export const sidebarData: SidebarData = {
-  user: {
-    name: 'satnaing',
-    email: 'satnaingdev@gmail.com',
-    avatar: '/avatars/shadcn.jpg',
-  },
   teams: [
     {
       name: 'Shadcn Admin',
       logo: Command,
-      plan: 'Vite + ShadcnUI',
-    },
-    {
-      name: 'Acme Inc',
-      logo: GalleryVerticalEnd,
-      plan: 'Enterprise',
-    },
-    {
-      name: 'Acme Corp.',
-      logo: AudioWaveform,
-      plan: 'Startup',
+      plan: 'Administration',
     },
   ],
   navGroups: [
@@ -69,7 +54,6 @@ export const sidebarData: SidebarData = {
         {
           title: 'Chats',
           url: '/chats',
-          badge: '3',
           icon: MessagesSquare,
         },
         {
@@ -183,4 +167,15 @@ export const sidebarData: SidebarData = {
       ],
     },
   ],
+}
+
+export function navigationFor(role?: Role) {
+  return sidebarData.navGroups.map((group) => ({
+    ...group,
+    items: group.items.filter(
+      (item) =>
+        (item.url !== '/users' || canReadUsers(role)) &&
+        (item.url !== '/apps' || canAdminister(role))
+    ),
+  }))
 }

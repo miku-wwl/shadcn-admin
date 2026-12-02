@@ -5,18 +5,44 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import { RequestState } from '@/components/request-state'
+import { useAnalytics } from '../api'
 import { AnalyticsChart } from './analytics-chart'
 
 export function Analytics() {
+  const query = useAnalytics()
+  const data = query.data
+  const seconds =
+    data?.averageSessionSeconds == null
+      ? null
+      : Math.round(data.averageSessionSeconds)
   return (
     <div className='space-y-4'>
+      <RequestState
+        pending={query.isPending}
+        error={query.error}
+        retry={() => void query.refetch()}
+      />
+      {data?.demo && (
+        <p className='text-sm text-muted-foreground'>
+          Demo data. Traffic statistics are seeded samples.
+        </p>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>Traffic Overview</CardTitle>
-          <CardDescription>Weekly clicks and unique visitors</CardDescription>
+          <CardDescription>
+            Weekly clicks and daily unique visitor counts
+          </CardDescription>
         </CardHeader>
         <CardContent className='px-6'>
-          <AnalyticsChart />
+          {data?.traffic.length ? (
+            <AnalyticsChart data={data.traffic} />
+          ) : (
+            <p className='text-sm text-muted-foreground'>
+              No traffic data in this period.
+            </p>
+          )}
         </CardContent>
       </Card>
       <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
@@ -38,8 +64,12 @@ export function Analytics() {
             </svg>
           </CardHeader>
           <CardContent>
-            <div className='text-2xl font-bold'>1,248</div>
-            <p className='text-xs text-muted-foreground'>+12.4% vs last week</p>
+            <div className='text-2xl font-bold'>
+              {data?.clicks.toLocaleString() ?? '—'}
+            </div>
+            <p className='text-xs text-muted-foreground'>
+              Clicks in the selected period
+            </p>
           </CardContent>
         </Card>
         <Card>
@@ -62,8 +92,12 @@ export function Analytics() {
             </svg>
           </CardHeader>
           <CardContent>
-            <div className='text-2xl font-bold'>832</div>
-            <p className='text-xs text-muted-foreground'>+5.8% vs last week</p>
+            <div className='text-2xl font-bold'>
+              {data?.uniqueVisitors.toLocaleString() ?? '—'}
+            </div>
+            <p className='text-xs text-muted-foreground'>
+              Sum of daily unique visitor counts
+            </p>
           </CardContent>
         </Card>
         <Card>
@@ -83,8 +117,14 @@ export function Analytics() {
             </svg>
           </CardHeader>
           <CardContent>
-            <div className='text-2xl font-bold'>42%</div>
-            <p className='text-xs text-muted-foreground'>-3.2% vs last week</p>
+            <div className='text-2xl font-bold'>
+              {data?.bounceRate == null
+                ? 'Unavailable'
+                : `${data.bounceRate.toFixed(1)}%`}
+            </div>
+            <p className='text-xs text-muted-foreground'>
+              Bounces divided by recorded sessions
+            </p>
           </CardContent>
         </Card>
         <Card>
@@ -105,8 +145,14 @@ export function Analytics() {
             </svg>
           </CardHeader>
           <CardContent>
-            <div className='text-2xl font-bold'>3m 24s</div>
-            <p className='text-xs text-muted-foreground'>+18s vs last week</p>
+            <div className='text-2xl font-bold'>
+              {seconds == null
+                ? 'Unavailable'
+                : `${Math.floor(seconds / 60)}m ${seconds % 60}s`}
+            </div>
+            <p className='text-xs text-muted-foreground'>
+              Mean duration of recorded sessions
+            </p>
           </CardContent>
         </Card>
       </div>
@@ -118,12 +164,7 @@ export function Analytics() {
           </CardHeader>
           <CardContent>
             <SimpleBarList
-              items={[
-                { name: 'Direct', value: 512 },
-                { name: 'Product Hunt', value: 238 },
-                { name: 'Twitter', value: 174 },
-                { name: 'Blog', value: 104 },
-              ]}
+              items={data?.referrers ?? []}
               barClass='bg-primary'
               valueFormatter={(n) => `${n}`}
             />
@@ -136,13 +177,9 @@ export function Analytics() {
           </CardHeader>
           <CardContent>
             <SimpleBarList
-              items={[
-                { name: 'Desktop', value: 74 },
-                { name: 'Mobile', value: 22 },
-                { name: 'Tablet', value: 4 },
-              ]}
+              items={data?.devices ?? []}
               barClass='bg-muted-foreground'
-              valueFormatter={(n) => `${n}%`}
+              valueFormatter={(n) => n.toLocaleString()}
             />
           </CardContent>
         </Card>
@@ -160,6 +197,10 @@ function SimpleBarList({
   valueFormatter: (n: number) => string
   barClass: string
 }) {
+  if (!items.length)
+    return (
+      <p className='text-sm text-muted-foreground'>No recorded sessions.</p>
+    )
   const max = Math.max(...items.map((i) => i.value), 1)
   return (
     <ul className='space-y-3'>

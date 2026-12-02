@@ -1,20 +1,26 @@
+import {
+  apiReply,
+  renderWithQuery as render,
+  testAdmin,
+} from '@/test-utils/api'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, type RenderResult } from 'vitest-browser-react'
+import type { RenderResult } from 'vitest-browser-react'
 import { type UserEvent, userEvent } from 'vitest/browser'
-import { showSubmittedData } from '@/lib/show-submitted-data'
+import { useAuthStore } from '@/stores/auth-store'
+import { api } from '@/lib/api-client'
 import { type User } from '../data/schema'
 import { UsersActionDialog } from './users-action-dialog'
 
 const VALIDATION_MESSAGES = {
   firstName: 'First Name is required.',
   lastName: 'Last Name is required.',
-  username: 'Username is required.',
+  username: 'Username must be at least 2 characters.',
   phoneNumber: 'Phone number is required.',
   email: 'Email is required.',
   role: 'Role is required.',
   password: 'Password is required.',
   passwordMismatch: "Passwords don't match.",
-  passwordLength: 'Password must be at least 8 characters long.',
+  passwordLength: 'Password must be at least 12 characters long.',
   passwordNumber: 'Password must contain at least one number.',
   passwordLowercase: 'Password must contain at least one lowercase letter.',
 } as const
@@ -32,10 +38,13 @@ const MOCK_USER: User = {
   updatedAt: new Date('2026-02-02'),
 }
 
-vi.mock('@/lib/show-submitted-data', () => ({ showSubmittedData: vi.fn() }))
-
 describe('UsersActionDialog', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    useAuthStore.getState().auth.setUser(testAdmin)
+    vi.spyOn(api, 'post').mockResolvedValue(apiReply(undefined))
+    vi.spyOn(api, 'patch').mockResolvedValue(apiReply(undefined))
+  })
 
   describe('add user', () => {
     it('renders title and description', async () => {
@@ -152,7 +161,7 @@ describe('UsersActionDialog', () => {
         .not.toBeInTheDocument()
     })
 
-    it('shows the submitted data when the form is submitted successfully', async () => {
+    it('creates the user with the validated password', async () => {
       const onOpenChange = vi.fn()
 
       const screen = await render(
@@ -166,11 +175,11 @@ describe('UsersActionDialog', () => {
       const submitButton = screen.getByRole('button', { name: /Save Changes/i })
       await userEvent.click(submitButton)
 
-      expect(onOpenChange).toHaveBeenCalledOnce()
+      await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledOnce())
       expect(onOpenChange).toHaveBeenCalledWith(false)
 
-      expect(showSubmittedData).toHaveBeenCalledOnce()
-      expect(showSubmittedData).toHaveBeenCalledWith({
+      expect(api.post).toHaveBeenCalledOnce()
+      expect(api.post).toHaveBeenCalledWith('/users', {
         firstName: MOCK_USER.firstName,
         lastName: MOCK_USER.lastName,
         username: MOCK_USER.username,
@@ -178,8 +187,6 @@ describe('UsersActionDialog', () => {
         role: MOCK_USER.role,
         phoneNumber: MOCK_USER.phoneNumber,
         password: 'S3cur3P@ssw0rd',
-        confirmPassword: 'S3cur3P@ssw0rd',
-        isEdit: false,
       })
     })
   })
@@ -215,20 +222,17 @@ describe('UsersActionDialog', () => {
       const submitButton = screen.getByRole('button', { name: /Save Changes/i })
       await userEvent.click(submitButton)
 
-      expect(onOpenChange).toHaveBeenCalledOnce()
+      await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledOnce())
       expect(onOpenChange).toHaveBeenCalledWith(false)
 
-      expect(showSubmittedData).toHaveBeenCalledOnce()
-      expect(showSubmittedData).toHaveBeenCalledWith({
+      expect(api.patch).toHaveBeenCalledOnce()
+      expect(api.patch).toHaveBeenCalledWith(`/users/${MOCK_USER.id}`, {
         firstName: MOCK_USER.firstName,
         lastName: MOCK_USER.lastName,
         username: MOCK_USER.username,
         email: MOCK_USER.email,
         phoneNumber: MOCK_USER.phoneNumber,
         role: MOCK_USER.role,
-        password: '',
-        confirmPassword: '',
-        isEdit: true,
       })
     })
 
@@ -253,7 +257,7 @@ describe('UsersActionDialog', () => {
         .toBeInTheDocument()
     })
 
-    it('shows the submitted data when the form is submitted successfully', async () => {
+    it('updates the submitted profile and password', async () => {
       const onOpenChange = vi.fn()
       const screen = await render(
         <UsersActionDialog
@@ -280,11 +284,11 @@ describe('UsersActionDialog', () => {
       const submitButton = screen.getByRole('button', { name: /Save Changes/i })
       await userEvent.click(submitButton)
 
-      expect(onOpenChange).toHaveBeenCalledOnce()
+      await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledOnce())
       expect(onOpenChange).toHaveBeenCalledWith(false)
 
-      expect(showSubmittedData).toHaveBeenCalledOnce()
-      expect(showSubmittedData).toHaveBeenCalledWith({
+      expect(api.patch).toHaveBeenCalledOnce()
+      expect(api.patch).toHaveBeenCalledWith(`/users/${MOCK_USER.id}`, {
         firstName: EDIT_SUCCESS_FIRST_NAME,
         lastName: MOCK_USER.lastName,
         username: MOCK_USER.username,
@@ -292,8 +296,6 @@ describe('UsersActionDialog', () => {
         phoneNumber: MOCK_USER.phoneNumber,
         role: MOCK_USER.role,
         password: EDIT_SUCCESS_PASSWORD,
-        confirmPassword: EDIT_SUCCESS_PASSWORD,
-        isEdit: true,
       })
     })
   })

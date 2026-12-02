@@ -1,5 +1,6 @@
 import z from 'zod'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, redirect } from '@tanstack/react-router'
+import { canReadUsers } from '@/features/auth/permissions'
 import { Users } from '@/features/users'
 import { roles } from '@/features/users/data/data'
 
@@ -28,5 +29,8 @@ const usersSearchSchema = z.object({
 
 export const Route = createFileRoute('/_authenticated/users/')({
   validateSearch: usersSearchSchema,
+  beforeLoad: ({ context }) => {
+    if (!canReadUsers(context.user.role)) throw redirect({ to: '/403' })
+  },
   component: Users,
 })

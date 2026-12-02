@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/stores/auth-store'
 import { useLayout } from '@/context/layout-provider'
 import {
   Sidebar,
@@ -6,8 +7,9 @@ import {
   SidebarHeader,
   SidebarRail,
 } from '@/components/ui/sidebar'
+import { useAccountSettings } from '@/features/settings/api'
 // import { AppTitle } from './app-title'
-import { sidebarData } from './data/sidebar-data'
+import { navigationFor, sidebarData } from './data/sidebar-data'
 import { NavGroup } from './nav-group'
 import { NavUser } from './nav-user'
 import { SidebarSponsors } from './sidebar-sponsors'
@@ -15,6 +17,8 @@ import { TeamSwitcher } from './team-switcher'
 
 export function AppSidebar() {
   const { collapsible, variant } = useLayout()
+  const user = useAuthStore((state) => state.auth.user)
+  const account = useAccountSettings(!!user)
   return (
     <Sidebar collapsible={collapsible} variant={variant}>
       <SidebarHeader>
@@ -25,13 +29,20 @@ export function AppSidebar() {
         {/* <AppTitle /> */}
       </SidebarHeader>
       <SidebarContent>
-        {sidebarData.navGroups.map((props) => (
+        {navigationFor(user?.role).map((props) => (
           <NavGroup key={props.title} {...props} />
         ))}
       </SidebarContent>
       <SidebarFooter>
         <SidebarSponsors />
-        <NavUser user={sidebarData.user} />
+        {user && (
+          <NavUser
+            user={{
+              name: account.data?.name ?? user.username,
+              email: user.email,
+            }}
+          />
+        )}
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>

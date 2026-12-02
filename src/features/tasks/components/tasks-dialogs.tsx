@@ -1,11 +1,14 @@
-import { showSubmittedData } from '@/lib/show-submitted-data'
+import { toast } from 'sonner'
+import { errorMessage } from '@/lib/api-client'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { tasksApi, useTaskMutation } from '../api'
 import { TasksImportDialog } from './tasks-import-dialog'
 import { TasksMutateDrawer } from './tasks-mutate-drawer'
 import { useTasks } from './tasks-provider'
 
 export function TasksDialogs() {
   const { open, setOpen, currentRow, setCurrentRow } = useTasks()
+  const remove = useTaskMutation(tasksApi.remove)
   return (
     <>
       <TasksMutateDrawer
@@ -44,15 +47,16 @@ export function TasksDialogs() {
                 setCurrentRow(null)
               }, 500)
             }}
-            handleConfirm={() => {
-              setOpen(null)
-              setTimeout(() => {
+            isLoading={remove.isPending}
+            handleConfirm={async () => {
+              try {
+                await remove.mutateAsync(currentRow.id)
+                setOpen(null)
                 setCurrentRow(null)
-              }, 500)
-              showSubmittedData(
-                currentRow,
-                'The following task has been deleted:'
-              )
+                toast.success('Task deleted')
+              } catch (error) {
+                toast.error(errorMessage(error))
+              }
             }}
             className='max-w-md'
             title={`Delete this task: ${currentRow.id} ?`}

@@ -17,3 +17,12 @@
 
 # Ignore auto generated routeTree.gen.ts
 /src/routeTree.gen.ts
+!/docs/
+!/deploy/
+!/e2e/
+!/compose.yaml
+!/compose.dev.yaml
+!/.github/
+/.github/**
+!/.github/workflows/
+!/.github/workflows/ci.yml

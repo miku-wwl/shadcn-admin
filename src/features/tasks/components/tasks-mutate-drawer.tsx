@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { showSubmittedData } from '@/lib/show-submitted-data'
+import { toast } from 'sonner'
+import { applyFormError } from '@/lib/api-client'
 import { Button } from '@/components/ui/button'
 import {
   Form,
@@ -22,7 +23,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { FormServerError } from '@/components/form-server-error'
 import { SelectDropdown } from '@/components/select-dropdown'
+import { tasksApi, useTaskMutation } from '../api'
 import { type Task } from '../data/schema'
 
 type TaskMutateDrawerProps = {
@@ -32,7 +35,7 @@ type TaskMutateDrawerProps = {
 }
 
 const formSchema = z.object({
-  title: z.string().min(1, 'Title is required.'),
+  title: z.string().trim().min(1, 'Title is required.').max(250),
   status: z.string().min(1, 'Please select a status.'),
   label: z.string().min(1, 'Please select a label.'),
   priority: z.string().min(1, 'Please choose a priority.'),
@@ -56,17 +59,29 @@ export function TasksMutateDrawer({
     },
   })
 
-  const onSubmit = (data: TaskForm) => {
-    // do something with the form data
-    onOpenChange(false)
-    form.reset()
-    showSubmittedData(data)
+  const mutation = useTaskMutation((fields: TaskForm) =>
+    currentRow
+      ? tasksApi.update(currentRow.id, fields)
+      : tasksApi.create(fields)
+  )
+  const pending = form.formState.isSubmitting
+
+  async function onSubmit(data: TaskForm) {
+    try {
+      await mutation.mutateAsync(data)
+      form.reset()
+      onOpenChange(false)
+      toast.success(isUpdate ? 'Task updated' : 'Task created')
+    } catch (error) {
+      applyFormError(form, error)
+    }
   }
 
   return (
     <Sheet
       open={open}
       onOpenChange={(v) => {
+        if (pending) return
         onOpenChange(v)
         form.reset()
       }}
@@ -174,6 +189,12 @@ export function TasksMutateDrawer({
                     >
                       <FormItem className='flex items-center'>
                         <FormControl>
+                          <RadioGroupItem value='critical' />
+                        </FormControl>
+                        <FormLabel className='font-normal'>Critical</FormLabel>
+                      </FormItem>
+                      <FormItem className='flex items-center'>
+                        <FormControl>
                           <RadioGroupItem value='high' />
                         </FormControl>
                         <FormLabel className='font-normal'>High</FormLabel>
@@ -196,14 +217,19 @@ export function TasksMutateDrawer({
                 </FormItem>
               )}
             />
+            <FormServerError
+              message={form.formState.errors.root?.server?.message}
+            />
           </form>
         </Form>
         <SheetFooter className='gap-2'>
           <SheetClose asChild>
-            <Button variant='outline'>Close</Button>
+            <Button variant='outline' disabled={pending}>
+              Close
+            </Button>
           </SheetClose>
-          <Button form='tasks-form' type='submit'>
-            Save changes
+          <Button form='tasks-form' type='submit' disabled={pending}>
+            {pending ? 'Saving…' : 'Save changes'}
           </Button>
         </SheetFooter>
       </SheetContent>

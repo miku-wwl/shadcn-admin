@@ -1,3 +1,6 @@
+import { useMutation } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { downloadCsv, errorMessage } from '@/lib/api-client'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -12,13 +15,26 @@ import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
 import { TopNav } from '@/components/layout/top-nav'
 import { ProfileDropdown } from '@/components/profile-dropdown'
+import { RequestState } from '@/components/request-state'
 import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
+import { useOverview } from './api'
 import { Analytics } from './components/analytics'
 import { Overview } from './components/overview'
 import { RecentSales } from './components/recent-sales'
 
+const usd = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+})
+
 export function Dashboard() {
+  const overview = useOverview()
+  const data = overview.data
+  const report = useMutation({
+    mutationFn: () => downloadCsv('/dashboard/report', 'dashboard-report.csv'),
+    onError: (error) => toast.error(errorMessage(error)),
+  })
   return (
     <>
       {/* ===== Top Heading ===== */}
@@ -35,7 +51,9 @@ export function Dashboard() {
         <div className='mb-2 flex items-center justify-between space-y-2'>
           <h1 className='text-2xl font-bold tracking-tight'>Dashboard</h1>
           <div className='flex items-center space-x-2'>
-            <Button>Download</Button>
+            <Button disabled={report.isPending} onClick={() => report.mutate()}>
+              {report.isPending ? 'Downloading…' : 'Download'}
+            </Button>
           </div>
         </div>
         <Tabs
@@ -56,6 +74,16 @@ export function Dashboard() {
             </TabsList>
           </div>
           <TabsContent value='overview' className='space-y-4'>
+            <RequestState
+              pending={overview.isPending}
+              error={overview.error}
+              retry={() => void overview.refetch()}
+            />
+            {data?.demo && (
+              <p className='text-sm text-muted-foreground'>
+                Demo data. Revenue, sales and subscriptions are seeded samples.
+              </p>
+            )}
             <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
               <Card>
                 <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
@@ -76,9 +104,11 @@ export function Dashboard() {
                   </svg>
                 </CardHeader>
                 <CardContent>
-                  <div className='text-2xl font-bold'>$45,231.89</div>
+                  <div className='text-2xl font-bold'>
+                    {data ? usd.format(data.revenue) : '—'}
+                  </div>
                   <p className='text-xs text-muted-foreground'>
-                    +20.1% from last month
+                    Revenue in the selected UTC period
                   </p>
                 </CardContent>
               </Card>
@@ -103,9 +133,11 @@ export function Dashboard() {
                   </svg>
                 </CardHeader>
                 <CardContent>
-                  <div className='text-2xl font-bold'>+2350</div>
+                  <div className='text-2xl font-bold'>
+                    {data?.subscriptions.toLocaleString() ?? '—'}
+                  </div>
                   <p className='text-xs text-muted-foreground'>
-                    +180.1% from last month
+                    Active at the end of the period
                   </p>
                 </CardContent>
               </Card>
@@ -127,9 +159,11 @@ export function Dashboard() {
                   </svg>
                 </CardHeader>
                 <CardContent>
-                  <div className='text-2xl font-bold'>+12,234</div>
+                  <div className='text-2xl font-bold'>
+                    {data?.sales.toLocaleString() ?? '—'}
+                  </div>
                   <p className='text-xs text-muted-foreground'>
-                    +19% from last month
+                    Transactions in the selected period
                   </p>
                 </CardContent>
               </Card>
@@ -152,9 +186,11 @@ export function Dashboard() {
                   </svg>
                 </CardHeader>
                 <CardContent>
-                  <div className='text-2xl font-bold'>+573</div>
+                  <div className='text-2xl font-bold'>
+                    {data?.activeNow.toLocaleString() ?? '—'}
+                  </div>
                   <p className='text-xs text-muted-foreground'>
-                    +201 since last hour
+                    Signed-in users active in the last 5 minutes
                   </p>
                 </CardContent>
               </Card>
@@ -163,20 +199,25 @@ export function Dashboard() {
               <Card className='col-span-1 lg:col-span-4'>
                 <CardHeader>
                   <CardTitle>Overview</CardTitle>
+                  {data && (
+                    <CardDescription>
+                      {data.from} to {data.to} (end exclusive, UTC)
+                    </CardDescription>
+                  )}
                 </CardHeader>
                 <CardContent className='ps-2'>
-                  <Overview />
+                  <Overview data={data?.monthlyRevenue ?? []} />
                 </CardContent>
               </Card>
               <Card className='col-span-1 lg:col-span-3'>
                 <CardHeader>
                   <CardTitle>Recent Sales</CardTitle>
                   <CardDescription>
-                    You made 265 sales this month.
+                    Latest transactions in the selected period.
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <RecentSales />
+                  <RecentSales sales={data?.recentSales ?? []} />
                 </CardContent>
               </Card>
             </div>
@@ -193,7 +234,7 @@ export function Dashboard() {
 const topNav = [
   {
     title: 'Overview',
-    href: 'dashboard/overview',
+    href: '/',
     isActive: true,
     disabled: false,
   },

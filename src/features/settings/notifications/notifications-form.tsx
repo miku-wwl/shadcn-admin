@@ -1,8 +1,8 @@
 import { z } from 'zod'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Link } from '@tanstack/react-router'
-import { showSubmittedData } from '@/lib/show-submitted-data'
+import { toast } from 'sonner'
+import { applyFormError } from '@/lib/api-client'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -16,6 +16,9 @@ import {
 } from '@/components/ui/form'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Switch } from '@/components/ui/switch'
+import { FormServerError } from '@/components/form-server-error'
+import { RequestState } from '@/components/request-state'
+import { type Settings, useSaveSettings, useSettings } from '../api'
 
 const notificationsFormSchema = z.object({
   type: z.enum(['all', 'mentions', 'none'], {
@@ -33,26 +36,44 @@ const notificationsFormSchema = z.object({
 
 type NotificationsFormValues = z.infer<typeof notificationsFormSchema>
 
-// This can come from your database or API.
-const defaultValues: Partial<NotificationsFormValues> = {
-  communication_emails: false,
-  marketing_emails: false,
-  social_emails: true,
-  security_emails: true,
+export function NotificationsForm() {
+  const query = useSettings('notifications')
+  if (!query.data) {
+    return (
+      <RequestState
+        pending={query.isPending}
+        error={query.error}
+        retry={() => void query.refetch()}
+      />
+    )
+  }
+  return <NotificationFields initial={query.data} />
 }
 
-export function NotificationsForm() {
+function NotificationFields({
+  initial,
+}: {
+  initial: Settings['notifications']
+}) {
+  const save = useSaveSettings('notifications')
   const form = useForm<NotificationsFormValues>({
     resolver: zodResolver(notificationsFormSchema),
-    defaultValues,
+    defaultValues: initial,
   })
 
+  async function onSubmit(data: NotificationsFormValues) {
+    try {
+      const saved = await save.mutateAsync(data)
+      form.reset(saved)
+
+      toast.success('Notification preferences saved')
+    } catch (error) {
+      applyFormError(form, error)
+    }
+  }
   return (
     <Form {...form}>
-      <form
-        onSubmit={form.handleSubmit((data) => showSubmittedData(data))}
-        className='space-y-8'
-      >
+      <form onSubmit={form.handleSubmit(onSubmit)} className='space-y-8'>
         <FormField
           control={form.control}
           name='type'
@@ -62,7 +83,7 @@ export function NotificationsForm() {
               <FormControl>
                 <RadioGroup
                   onValueChange={field.onChange}
-                  defaultValue={field.value}
+                  value={field.value}
                   className='flex flex-col gap-2'
                 >
                   <FormItem className='flex items-center'>
@@ -200,20 +221,19 @@ export function NotificationsForm() {
                   Use different settings for my mobile devices
                 </FormLabel>
                 <FormDescription>
-                  You can manage your mobile notifications in the{' '}
-                  <Link
-                    to='/settings'
-                    className='underline decoration-dashed underline-offset-4 hover:decoration-solid'
-                  >
-                    mobile settings
-                  </Link>{' '}
-                  page.
+                  Save your mobile notification preference. Push delivery is
+                  unavailable.
                 </FormDescription>
               </div>
             </FormItem>
           )}
         />
-        <Button type='submit'>Update notifications</Button>
+        <FormServerError
+          message={form.formState.errors.root?.server?.message}
+        />
+        <Button type='submit' disabled={form.formState.isSubmitting}>
+          {form.formState.isSubmitting ? 'Saving…' : 'Update notifications'}
+        </Button>
       </form>
     </Form>
   )

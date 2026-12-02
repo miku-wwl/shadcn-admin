@@ -1,49 +1,13 @@
 import { Area, AreaChart, ResponsiveContainer, XAxis, YAxis } from 'recharts'
+import type { TrafficPoint } from '../api'
 
-const data = [
-  {
-    name: 'Mon',
-    clicks: Math.floor(Math.random() * 900) + 100,
-    uniques: Math.floor(Math.random() * 700) + 80,
-  },
-  {
-    name: 'Tue',
-    clicks: Math.floor(Math.random() * 900) + 100,
-    uniques: Math.floor(Math.random() * 700) + 80,
-  },
-  {
-    name: 'Wed',
-    clicks: Math.floor(Math.random() * 900) + 100,
-    uniques: Math.floor(Math.random() * 700) + 80,
-  },
-  {
-    name: 'Thu',
-    clicks: Math.floor(Math.random() * 900) + 100,
-    uniques: Math.floor(Math.random() * 700) + 80,
-  },
-  {
-    name: 'Fri',
-    clicks: Math.floor(Math.random() * 900) + 100,
-    uniques: Math.floor(Math.random() * 700) + 80,
-  },
-  {
-    name: 'Sat',
-    clicks: Math.floor(Math.random() * 900) + 100,
-    uniques: Math.floor(Math.random() * 700) + 80,
-  },
-  {
-    name: 'Sun',
-    clicks: Math.floor(Math.random() * 900) + 100,
-    uniques: Math.floor(Math.random() * 700) + 80,
-  },
-]
-
-export function AnalyticsChart() {
+export function AnalyticsChart({ data }: { data: TrafficPoint[] }) {
   return (
     <ResponsiveContainer width='100%' height={300}>
       <AreaChart data={data}>
         <XAxis
           dataKey='name'
+          tickFormatter={(day: string) => day.slice(5)}
           stroke='#888888'
           fontSize={12}
           tickLine={false}
@@ -65,7 +29,7 @@ export function AnalyticsChart() {
         />
         <Area
           type='monotone'
-          dataKey='uniques'
+          dataKey='visitors'
           stroke='currentColor'
           className='text-muted-foreground'
           fill='currentColor'

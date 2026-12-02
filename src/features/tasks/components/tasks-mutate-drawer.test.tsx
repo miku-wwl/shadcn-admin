@@ -1,12 +1,10 @@
 import { useState } from 'react'
+import { apiReply, renderWithQuery as render } from '@/test-utils/api'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render } from 'vitest-browser-react'
 import { userEvent } from 'vitest/browser'
-import { showSubmittedData } from '@/lib/show-submitted-data'
+import { api } from '@/lib/api-client'
 import { type Task } from '../data/schema'
 import { TasksMutateDrawer } from './tasks-mutate-drawer'
-
-vi.mock('@/lib/show-submitted-data', () => ({ showSubmittedData: vi.fn() }))
 
 const MOCK_TASK = {
   id: 'task-1',
@@ -17,7 +15,10 @@ const MOCK_TASK = {
 } as const satisfies Task
 
 describe('TasksMutateDrawer', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.spyOn(api, 'post').mockResolvedValue(apiReply(undefined))
+  })
 
   it('renders create title and description', async () => {
     const { getByRole, getByText } = await render(
@@ -80,7 +81,7 @@ describe('TasksMutateDrawer', () => {
       .toBeInTheDocument()
   })
 
-  it('submits create form and shows submitted data', async () => {
+  it('persists the submitted task and closes on success', async () => {
     const onOpenChange = vi.fn()
     const { getByRole } = await render(
       <TasksMutateDrawer open onOpenChange={onOpenChange} />
@@ -99,11 +100,11 @@ describe('TasksMutateDrawer', () => {
     const saveButton = getByRole('button', { name: /Save changes/i })
     await userEvent.click(saveButton)
 
-    expect(onOpenChange).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledOnce())
     expect(onOpenChange).toHaveBeenCalledWith(false)
 
-    expect(showSubmittedData).toHaveBeenCalledOnce()
-    expect(showSubmittedData).toHaveBeenCalledWith({
+    expect(api.post).toHaveBeenCalledOnce()
+    expect(api.post).toHaveBeenCalledWith('/tasks', {
       title: 'New task title',
       status: 'todo',
       label: 'bug',
@@ -125,7 +126,7 @@ describe('TasksMutateDrawer', () => {
     expect(closeButtons).toHaveLength(2)
     await userEvent.click(closeButtons[1])
 
-    expect(onOpenChange).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledOnce())
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 

@@ -1,76 +1,57 @@
-import { clearCookies } from '@/test-utils/cookies'
+import { QueryClient } from '@tanstack/react-query'
+import { apiReply, testAdmin } from '@/test-utils/api'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '@/lib/api-client'
+import { sessionQuery } from '@/features/auth/api'
 
 async function importAuthStore() {
-  const { useAuthStore } = await import('./auth-store')
-  return useAuthStore
-}
-
-const sampleUser = {
-  accountNo: 'ACC-1',
-  email: 'user@example.com',
-  role: ['user'],
-  exp: 1_700_000_000,
+  return (await import('./auth-store')).useAuthStore
 }
 
 describe('useAuthStore', () => {
-  beforeEach(() => {
-    clearCookies()
-    vi.resetModules()
+  beforeEach(() => vi.resetModules())
+
+  it('starts without an authenticated user', async () => {
+    const store = await importAuthStore()
+    expect(store.getState().auth.user).toBeNull()
   })
 
-  it('starts with an empty access token when nothing is persisted', async () => {
-    const useAuthStore = await importAuthStore()
-
-    expect(useAuthStore.getState().auth.accessToken).toBe('')
-    expect(useAuthStore.getState().auth.user).toBeNull()
+  it('does not write the identity to browser storage or cookies', async () => {
+    const store = await importAuthStore()
+    const before = [localStorage.length, sessionStorage.length, document.cookie]
+    store.getState().auth.setUser(testAdmin)
+    expect([
+      localStorage.length,
+      sessionStorage.length,
+      document.cookie,
+    ]).toEqual(before)
+    expect(store.getState().auth).not.toHaveProperty('accessToken')
   })
 
-  it('persists access token so a new store instance reads it back', async () => {
-    const useAuthStore = await importAuthStore()
-    useAuthStore.getState().auth.setAccessToken('session-token')
-
-    vi.resetModules()
-    const useAuthStoreAfterReload = await importAuthStore()
-
-    expect(useAuthStoreAfterReload.getState().auth.accessToken).toBe(
-      'session-token'
-    )
-  })
-
-  it('clears persisted access token when resetAccessToken is used', async () => {
-    const useAuthStore = await importAuthStore()
-    useAuthStore.getState().auth.setAccessToken('to-clear')
-    useAuthStore.getState().auth.resetAccessToken()
-
-    vi.resetModules()
-    const useAuthStoreAfterReload = await importAuthStore()
-
-    expect(useAuthStoreAfterReload.getState().auth.accessToken).toBe('')
+  it('restores a fresh session from the server', async () => {
+    const request = vi
+      .spyOn(api, 'get')
+      .mockResolvedValueOnce(apiReply(testAdmin))
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    expect(await client.fetchQuery(sessionQuery())).toEqual(testAdmin)
+    expect(request).toHaveBeenCalledWith('/auth/me', {
+      signal: expect.any(AbortSignal),
+    })
+    request.mockRestore()
   })
 
   it('updates the signed-in user via setUser', async () => {
-    const useAuthStore = await importAuthStore()
-
-    useAuthStore.getState().auth.setUser({ ...sampleUser })
-
-    expect(useAuthStore.getState().auth.user).toEqual(sampleUser)
+    const store = await importAuthStore()
+    store.getState().auth.setUser(testAdmin)
+    expect(store.getState().auth.user).toEqual(testAdmin)
   })
 
-  it('reset clears user and access token and drops persistence', async () => {
-    const useAuthStore = await importAuthStore()
-    useAuthStore.getState().auth.setAccessToken('will-be-cleared')
-    useAuthStore.getState().auth.setUser({ ...sampleUser })
-
-    useAuthStore.getState().auth.reset()
-
-    expect(useAuthStore.getState().auth.user).toBeNull()
-    expect(useAuthStore.getState().auth.accessToken).toBe('')
-
-    vi.resetModules()
-    const useAuthStoreAfterReload = await importAuthStore()
-
-    expect(useAuthStoreAfterReload.getState().auth.user).toBeNull()
-    expect(useAuthStoreAfterReload.getState().auth.accessToken).toBe('')
+  it('clears the identity on logout', async () => {
+    const store = await importAuthStore()
+    store.getState().auth.setUser(testAdmin)
+    store.getState().auth.reset()
+    expect(store.getState().auth.user).toBeNull()
   })
 })

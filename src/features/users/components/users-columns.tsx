@@ -13,6 +13,7 @@ export const usersColumns: ColumnDef<User>[] = [
     id: 'select',
     header: ({ table }) => (
       <Checkbox
+        disabled={!table.getRowModel().rows.some((row) => row.getCanSelect())}
         checked={
           table.getIsAllPageRowsSelected() ||
           (table.getIsSomePageRowsSelected() && 'indeterminate')
@@ -27,6 +28,7 @@ export const usersColumns: ColumnDef<User>[] = [
     },
     cell: ({ row }) => (
       <Checkbox
+        disabled={!row.getCanSelect()}
         checked={row.getIsSelected()}
         onCheckedChange={(value) => row.toggleSelected(!!value)}
         aria-label='Select row'

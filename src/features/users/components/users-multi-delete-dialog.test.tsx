@@ -1,17 +1,16 @@
 import { useState } from 'react'
+import { apiReply, renderWithQuery as render } from '@/test-utils/api'
 import { createTableMock } from '@/test-utils/tanstack-table'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render } from 'vitest-browser-react'
 import { userEvent } from 'vitest/browser'
+import { api } from '@/lib/api-client'
 import { UsersMultiDeleteDialog } from './users-multi-delete-dialog'
 
-vi.mock('@/lib/utils', async (orig) => ({
-  ...(await orig()),
-  sleep: vi.fn(() => Promise.resolve()),
-}))
-
 describe('UsersMultiDeleteDialog', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.spyOn(api, 'post').mockResolvedValue(apiReply(undefined))
+  })
 
   it('renders the dialog with the correct title, description, input and buttons', async () => {
     const { table } = createTableMock()
@@ -69,7 +68,7 @@ describe('UsersMultiDeleteDialog', () => {
     const cancelButton = getByRole('button', { name: /Cancel/i })
     await userEvent.click(cancelButton)
 
-    expect(onOpenChange).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledOnce())
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
@@ -110,7 +109,7 @@ describe('UsersMultiDeleteDialog', () => {
     await expect.element(confirmDeleteInput).toHaveValue('')
   })
 
-  it('shows the submitted data when deleted successfully', async () => {
+  it('submits the selected user identifiers and resets the selection', async () => {
     const { table, resetRowSelection } = createTableMock()
     const onOpenChange = vi.fn()
     const { getByRole } = await render(
@@ -129,10 +128,14 @@ describe('UsersMultiDeleteDialog', () => {
 
     await userEvent.click(deleteButton)
 
-    expect(onOpenChange).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledOnce())
     expect(onOpenChange).toHaveBeenCalledWith(false)
 
     await vi.waitFor(() => expect(resetRowSelection).toHaveBeenCalledOnce())
+    expect(api.post).toHaveBeenCalledExactlyOnceWith('/users/bulk-delete', {
+      ids: ['row-1', 'row-2'],
+      confirmation: 'DELETE',
+    })
   })
 
   it('deletes successfully when press Enter key on the confirm delete input', async () => {
@@ -153,9 +156,13 @@ describe('UsersMultiDeleteDialog', () => {
     await expect.element(deleteButton).toBeEnabled()
 
     await userEvent.keyboard('{Enter}')
-    expect(onOpenChange).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledOnce())
     expect(onOpenChange).toHaveBeenCalledWith(false)
 
     await vi.waitFor(() => expect(resetRowSelection).toHaveBeenCalledOnce())
+    expect(api.post).toHaveBeenCalledExactlyOnceWith('/users/bulk-delete', {
+      ids: ['row-1', 'row-2'],
+      confirmation: 'DELETE',
+    })
   })
 })

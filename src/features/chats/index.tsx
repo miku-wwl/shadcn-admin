@@ -14,8 +14,11 @@ import {
   Video,
   MessagesSquare,
 } from 'lucide-react'
+import { toast } from 'sonner'
+import { useAuthStore } from '@/stores/auth-store'
+import { errorMessage } from '@/lib/api-client'
 import { cn, getDisplayNameInitials } from '@/lib/utils'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
@@ -23,45 +26,55 @@ import { ConfigDrawer } from '@/components/config-drawer'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
 import { ProfileDropdown } from '@/components/profile-dropdown'
+import { RequestState } from '@/components/request-state'
 import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
+import { useConversations, useMessages, useSendMessage } from './api'
 import { NewChat } from './components/new-chat'
-import { type ChatUser, type Convo } from './data/chat-types'
-// Fake Data
-import { conversations } from './data/convo.json'
+import type { Message } from './data/chat-types'
 
 export function Chats() {
   const [search, setSearch] = useState('')
-  const [selectedUser, setSelectedUser] = useState<ChatUser | null>(null)
-  const [mobileSelectedUser, setMobileSelectedUser] = useState<ChatUser | null>(
-    null
-  )
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const [draft, setDraft] = useState('')
   const [createConversationDialogOpened, setCreateConversationDialog] =
     useState(false)
+  const me = useAuthStore((state) => state.auth.user?.id)
+  const conversations = useConversations()
+  const selected = conversations.data?.find(({ id }) => id === selectedId)
+  const messages = useMessages(selected?.id ?? null)
+  const send = useSendMessage()
+  const filteredChatList =
+    conversations.data?.filter(({ title, subtitle }) =>
+      `${title} ${subtitle}`.toLowerCase().includes(search.trim().toLowerCase())
+    ) ?? []
+  const groups = new Map<string, Message[]>()
+  for (const page of messages.data?.pages ?? []) {
+    for (const message of [...page.messages].reverse()) {
+      const day = format(new Date(message.createdAt), 'd MMM, yyyy')
+      const group = groups.get(day) ?? []
+      group.push(message)
+      groups.set(day, group)
+    }
+  }
 
-  // Filtered data based on the search query
-  const filteredChatList = conversations.filter(({ fullName }) =>
-    fullName.toLowerCase().includes(search.trim().toLowerCase())
-  )
+  function select(id: string) {
+    if (id !== selectedId) setDraft('')
+    setSelectedId(id)
+    setMobileOpen(true)
+  }
 
-  const currentMessage = selectedUser?.messages.reduce(
-    (acc: Record<string, Convo[]>, obj) => {
-      const key = format(obj.timestamp, 'd MMM, yyyy')
-
-      // Create an array for the category if it doesn't exist
-      if (!acc[key]) {
-        acc[key] = []
-      }
-
-      // Push the current object to the array
-      acc[key].push(obj)
-
-      return acc
-    },
-    {}
-  )
-
-  const users = conversations.map(({ messages, ...user }) => user)
+  async function submit() {
+    const content = draft.trim()
+    if (!selectedId || !content || send.isPending) return
+    try {
+      await send.mutateAsync({ id: selectedId, content })
+      setDraft((current) => (current.trim() === content ? '' : current))
+    } catch (error) {
+      toast.error(errorMessage(error))
+    }
+  }
 
   return (
     <>
@@ -87,6 +100,7 @@ export function Chats() {
                 <Button
                   size='icon'
                   variant='ghost'
+                  aria-label='New conversation'
                   onClick={() => setCreateConversationDialog(true)}
                   className='rounded-lg'
                 >
@@ -113,13 +127,20 @@ export function Chats() {
             </div>
 
             <ScrollArea className='-mx-3 h-full overflow-scroll p-3'>
-              {filteredChatList.map((chatUsr) => {
-                const { id, profile, username, messages, fullName } = chatUsr
-                const lastConvo = messages[0]
-                const lastMsg =
-                  lastConvo.sender === 'You'
-                    ? `You: ${lastConvo.message}`
-                    : lastConvo.message
+              <RequestState
+                pending={conversations.isPending}
+                error={conversations.error}
+                retry={() => void conversations.refetch()}
+              />
+              {conversations.data && !filteredChatList.length && (
+                <p className='p-2 text-sm text-muted-foreground'>
+                  No conversations found.
+                </p>
+              )}
+              {filteredChatList.map(({ id, title, lastMessage }) => {
+                const lastMsg = lastMessage
+                  ? `${lastMessage.senderId === me ? 'You: ' : ''}${lastMessage.content}`
+                  : 'No messages yet'
                 return (
                   <Fragment key={id}>
                     <button
@@ -127,23 +148,19 @@ export function Chats() {
                       className={cn(
                         'group hover:bg-accent hover:text-accent-foreground',
                         `flex w-full rounded-md px-2 py-2 text-start text-sm`,
-                        selectedUser?.id === id && 'sm:bg-muted'
+                        selectedId === id && 'sm:bg-muted'
                       )}
-                      onClick={() => {
-                        setSelectedUser(chatUsr)
-                        setMobileSelectedUser(chatUsr)
-                      }}
+                      onClick={() => select(id)}
                     >
                       <div className='flex gap-2'>
                         <Avatar>
-                          <AvatarImage src={profile} alt={username} />
                           <AvatarFallback>
-                            {getDisplayNameInitials(fullName)}
+                            {getDisplayNameInitials(title)}
                           </AvatarFallback>
                         </Avatar>
                         <div>
                           <span className='col-start-2 row-span-2 font-medium'>
-                            {fullName}
+                            {title}
                           </span>
                           <span className='col-start-2 row-span-2 row-start-2 line-clamp-2 text-ellipsis text-muted-foreground group-hover:text-accent-foreground/90'>
                             {lastMsg}
@@ -159,11 +176,11 @@ export function Chats() {
           </div>
 
           {/* Right Side */}
-          {selectedUser ? (
+          {selected ? (
             <div
               className={cn(
                 'absolute inset-0 start-full z-50 hidden w-full flex-1 flex-col border bg-background shadow-xs sm:static sm:z-auto sm:flex sm:rounded-md',
-                mobileSelectedUser && 'inset-s-0 flex'
+                mobileOpen && 'inset-s-0 flex'
               )}
             >
               {/* Top Part */}
@@ -174,26 +191,22 @@ export function Chats() {
                     size='icon'
                     variant='ghost'
                     className='-ms-2 h-full sm:hidden'
-                    onClick={() => setMobileSelectedUser(null)}
+                    onClick={() => setMobileOpen(false)}
                   >
                     <ArrowLeft className='rtl:rotate-180' />
                   </Button>
                   <div className='flex items-center gap-2 lg:gap-4'>
                     <Avatar className='size-9 lg:size-11'>
-                      <AvatarImage
-                        src={selectedUser.profile}
-                        alt={selectedUser.username}
-                      />
                       <AvatarFallback>
-                        {getDisplayNameInitials(selectedUser.fullName)}
+                        {getDisplayNameInitials(selected.title)}
                       </AvatarFallback>
                     </Avatar>
                     <div>
                       <span className='col-start-2 row-span-2 text-sm font-medium lg:text-base'>
-                        {selectedUser.fullName}
+                        {selected.title}
                       </span>
                       <span className='col-start-2 row-span-2 row-start-2 line-clamp-1 block max-w-32 text-xs text-nowrap text-ellipsis text-muted-foreground lg:max-w-none lg:text-sm'>
-                        {selectedUser.title}
+                        {selected.subtitle}
                       </span>
                     </div>
                   </div>
@@ -205,6 +218,8 @@ export function Chats() {
                     size='icon'
                     variant='ghost'
                     className='hidden size-8 rounded-full sm:inline-flex lg:size-10'
+                    disabled
+                    title='Calls unavailable'
                   >
                     <Video size={22} className='stroke-muted-foreground' />
                   </Button>
@@ -212,6 +227,8 @@ export function Chats() {
                     size='icon'
                     variant='ghost'
                     className='hidden size-8 rounded-full sm:inline-flex lg:size-10'
+                    disabled
+                    title='Calls unavailable'
                   >
                     <Phone size={22} className='stroke-muted-foreground' />
                   </Button>
@@ -219,6 +236,7 @@ export function Chats() {
                     size='icon'
                     variant='ghost'
                     className='h-10 rounded-md sm:h-8 sm:w-4 lg:h-10 lg:w-6'
+                    disabled
                   >
                     <MoreVertical className='stroke-muted-foreground sm:size-5' />
                   </Button>
@@ -230,44 +248,76 @@ export function Chats() {
                 <div className='flex size-full flex-1'>
                   <div className='chat-text-container relative -me-4 flex flex-1 flex-col overflow-y-hidden'>
                     <div className='chat-flex flex h-40 w-full grow flex-col-reverse justify-start gap-4 overflow-y-auto py-2 pe-4 pb-4'>
-                      {currentMessage &&
-                        Object.keys(currentMessage).map((key) => (
-                          <Fragment key={key}>
-                            {currentMessage[key].map((msg, index) => (
-                              <div
-                                key={`${msg.sender}-${msg.timestamp}-${index}`}
+                      <RequestState
+                        pending={messages.isPending}
+                        error={messages.error}
+                        retry={() => void messages.refetch()}
+                      />
+                      {messages.data && !groups.size && (
+                        <p className='text-center text-sm text-muted-foreground'>
+                          Start the conversation with a message.
+                        </p>
+                      )}
+                      {[...groups].map(([key, group]) => (
+                        <Fragment key={key}>
+                          {group.map((msg) => (
+                            <div
+                              key={msg.id}
+                              className={cn(
+                                'chat-box max-w-72 px-3 py-2 wrap-break-word shadow-lg',
+                                msg.senderId === me
+                                  ? 'self-end rounded-[16px_16px_0_16px] bg-primary/90 text-primary-foreground/75'
+                                  : 'self-start rounded-[16px_16px_16px_0] bg-muted'
+                              )}
+                            >
+                              {msg.senderId !== me && (
+                                <span className='block text-xs font-medium'>
+                                  {msg.senderName}
+                                </span>
+                              )}
+                              {msg.content}{' '}
+                              <span
                                 className={cn(
-                                  'chat-box max-w-72 px-3 py-2 wrap-break-word shadow-lg',
-                                  msg.sender === 'You'
-                                    ? 'self-end rounded-[16px_16px_0_16px] bg-primary/90 text-primary-foreground/75'
-                                    : 'self-start rounded-[16px_16px_16px_0] bg-muted'
+                                  'mt-1 block text-xs font-light text-foreground/75 italic',
+                                  msg.senderId === me &&
+                                    'text-end text-primary-foreground/85'
                                 )}
                               >
-                                {msg.message}{' '}
-                                <span
-                                  className={cn(
-                                    'mt-1 block text-xs font-light text-foreground/75 italic',
-                                    msg.sender === 'You' &&
-                                      'text-end text-primary-foreground/85'
-                                  )}
-                                >
-                                  {format(msg.timestamp, 'h:mm a')}
-                                </span>
-                              </div>
-                            ))}
-                            <div className='text-center text-xs'>{key}</div>
-                          </Fragment>
-                        ))}
+                                {format(new Date(msg.createdAt), 'h:mm a')}
+                              </span>
+                            </div>
+                          ))}
+                          <div className='text-center text-xs'>{key}</div>
+                        </Fragment>
+                      ))}
+                      {messages.hasNextPage && (
+                        <Button
+                          size='sm'
+                          variant='ghost'
+                          disabled={messages.isFetching}
+                          onClick={() => void messages.fetchNextPage()}
+                        >
+                          Load older messages
+                        </Button>
+                      )}
                     </div>
                   </div>
                 </div>
-                <form className='flex w-full flex-none gap-2'>
+                <form
+                  className='flex w-full flex-none gap-2'
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    void submit()
+                  }}
+                >
                   <div className='flex flex-1 items-center gap-2 rounded-md border border-input bg-card px-2 py-1 focus-within:ring-1 focus-within:ring-ring focus-within:outline-hidden lg:gap-4'>
                     <div className='space-x-1'>
                       <Button
                         size='icon'
                         type='button'
                         variant='ghost'
+                        disabled
+                        title='Attachments unavailable'
                         className='h-8 rounded-md'
                       >
                         <Plus size={20} className='stroke-muted-foreground' />
@@ -276,6 +326,8 @@ export function Chats() {
                         size='icon'
                         type='button'
                         variant='ghost'
+                        disabled
+                        title='Attachments unavailable'
                         className='hidden h-8 rounded-md lg:inline-flex'
                       >
                         <ImagePlus
@@ -287,6 +339,8 @@ export function Chats() {
                         size='icon'
                         type='button'
                         variant='ghost'
+                        disabled
+                        title='Attachments unavailable'
                         className='hidden h-8 rounded-md lg:inline-flex'
                       >
                         <Paperclip
@@ -300,18 +354,28 @@ export function Chats() {
                       <input
                         type='text'
                         placeholder='Type your messages...'
+                        maxLength={4000}
+                        value={draft}
+                        onChange={(event) => setDraft(event.target.value)}
                         className='h-8 w-full bg-inherit focus-visible:outline-hidden'
                       />
                     </label>
                     <Button
                       variant='ghost'
                       size='icon'
+                      type='submit'
+                      aria-label='Send message'
+                      disabled={!draft.trim() || send.isPending}
                       className='hidden sm:inline-flex'
                     >
                       <Send size={20} />
                     </Button>
                   </div>
-                  <Button className='h-full sm:hidden'>
+                  <Button
+                    type='submit'
+                    disabled={!draft.trim() || send.isPending}
+                    className='h-full sm:hidden'
+                  >
                     <Send size={18} /> Send
                   </Button>
                 </form>
@@ -341,7 +405,7 @@ export function Chats() {
           )}
         </section>
         <NewChat
-          users={users}
+          onStart={select}
           onOpenChange={setCreateConversationDialog}
           open={createConversationDialogOpened}
         />

@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { showSubmittedData } from '@/lib/show-submitted-data'
+import { toast } from 'sonner'
+import { applyFormError } from '@/lib/api-client'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -13,6 +14,9 @@ import {
   FormLabel,
   FormMessage,
 } from '@/components/ui/form'
+import { FormServerError } from '@/components/form-server-error'
+import { RequestState } from '@/components/request-state'
+import { type Settings, useSaveSettings, useSettings } from '../api'
 
 const items = [
   {
@@ -49,23 +53,40 @@ const displayFormSchema = z.object({
 
 type DisplayFormValues = z.infer<typeof displayFormSchema>
 
-// This can come from your database or API.
-const defaultValues: Partial<DisplayFormValues> = {
-  items: ['recents', 'home'],
+export function DisplayForm() {
+  const query = useSettings('display')
+  if (!query.data) {
+    return (
+      <RequestState
+        pending={query.isPending}
+        error={query.error}
+        retry={() => void query.refetch()}
+      />
+    )
+  }
+  return <DisplayFields initial={query.data} />
 }
 
-export function DisplayForm() {
+function DisplayFields({ initial }: { initial: Settings['display'] }) {
+  const save = useSaveSettings('display')
   const form = useForm<DisplayFormValues>({
     resolver: zodResolver(displayFormSchema),
-    defaultValues,
+    defaultValues: initial,
   })
 
+  async function onSubmit(data: DisplayFormValues) {
+    try {
+      const saved = await save.mutateAsync(data)
+      form.reset(saved)
+
+      toast.success('Display preferences saved')
+    } catch (error) {
+      applyFormError(form, error)
+    }
+  }
   return (
     <Form {...form}>
-      <form
-        onSubmit={form.handleSubmit((data) => showSubmittedData(data))}
-        className='space-y-8'
-      >
+      <form onSubmit={form.handleSubmit(onSubmit)} className='space-y-8'>
         <FormField
           control={form.control}
           name='items'
@@ -74,7 +95,7 @@ export function DisplayForm() {
               <div className='mb-4'>
                 <FormLabel className='text-base'>Sidebar</FormLabel>
                 <FormDescription>
-                  Select the items you want to display in the sidebar.
+                  Save your preferred display items.
                 </FormDescription>
               </div>
               {items.map((item) => (
@@ -114,7 +135,12 @@ export function DisplayForm() {
             </FormItem>
           )}
         />
-        <Button type='submit'>Update display</Button>
+        <FormServerError
+          message={form.formState.errors.root?.server?.message}
+        />
+        <Button type='submit' disabled={form.formState.isSubmitting}>
+          {form.formState.isSubmitting ? 'Saving…' : 'Update display'}
+        </Button>
       </form>
     </Form>
   )

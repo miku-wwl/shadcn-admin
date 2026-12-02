@@ -1,6 +1,7 @@
 import { DotsHorizontalIcon } from '@radix-ui/react-icons'
 import { type Row } from '@tanstack/react-table'
 import { Trash2, UserPen } from 'lucide-react'
+import { useAuthStore } from '@/stores/auth-store'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -10,6 +11,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { canManageUser } from '@/features/auth/permissions'
 import { type User } from '../data/schema'
 import { useUsers } from './users-provider'
 
@@ -19,6 +21,9 @@ type DataTableRowActionsProps = {
 
 export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const { setOpen, setCurrentRow } = useUsers()
+  const actor = useAuthStore((state) => state.auth.user)
+  const user = row.original
+  if (!canManageUser(actor?.role, user.role)) return null
   return (
     <>
       <DropdownMenu modal={false}>
@@ -45,8 +50,9 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem
+            disabled={actor?.id === user.id}
             onClick={() => {
-              setCurrentRow(row.original)
+              setCurrentRow(user)
               setOpen('delete')
             }}
             className='text-red-500!'

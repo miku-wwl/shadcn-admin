@@ -1,4 +1,21 @@
-import { type conversations } from './convo.json'
+export type Contact = {
+  id: string
+  name: string
+  username: string
+}
 
-export type ChatUser = (typeof conversations)[number]
-export type Convo = ChatUser['messages'][number]
+export type Message = {
+  id: string
+  senderId: string
+  senderName: string
+  content: string
+  createdAt: string
+}
+
+export type Conversation = {
+  id: string
+  title: string
+  subtitle: string
+  updatedAt: string
+  lastMessage: Message | null
+}

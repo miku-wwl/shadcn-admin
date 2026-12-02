@@ -1,0 +1,16 @@
+INSERT INTO integrations (id, name, description) VALUES
+    ('telegram', 'Telegram', 'Messaging and team communication'),
+    ('notion', 'Notion', 'Workspace pages and collaboration'),
+    ('figma', 'Figma', 'Design files and collaboration'),
+    ('trello', 'Trello', 'Boards and cards'),
+    ('slack', 'Slack', 'Team messaging'),
+    ('zoom', 'Zoom', 'Video meetings'),
+    ('stripe', 'Stripe', 'Payments and transactions'),
+    ('gmail', 'Gmail', 'Email and messages'),
+    ('medium', 'Medium', 'Articles and publishing'),
+    ('skype', 'Skype', 'Calls and messaging'),
+    ('docker', 'Docker', 'Container management'),
+    ('github', 'GitHub', 'Repositories and code collaboration'),
+    ('gitlab', 'GitLab', 'Repositories and CI/CD'),
+    ('discord', 'Discord', 'Community messaging'),
+    ('whatsapp', 'WhatsApp', 'Direct messaging');
