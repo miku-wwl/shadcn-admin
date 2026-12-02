@@ -26,3 +26,7 @@
 /.github/**
 !/.github/workflows/
 !/.github/workflows/ci.yml
+!/.github/workflows/release.yml
+!/compose.release.yaml
+!/scripts/
+/docs/openapi.json

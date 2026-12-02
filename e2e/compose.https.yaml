@@ -1,0 +1,12 @@
+services:
+  tls:
+    image: ${ACCEPTANCE_TLS_IMAGE:?Set the tested frontend image}
+    entrypoint: [nginx, -c, /tls/nginx.conf, -g, 'daemon off;']
+    ports:
+      - '127.0.0.1:${ACCEPTANCE_HTTPS_PORT:-18443}:8443'
+    volumes:
+      - '${ACCEPTANCE_TLS_DIR:?Set the local TLS fixture directory}:/tls:ro'
+    depends_on:
+      frontend:
+        condition: service_healthy
+    networks: [web]

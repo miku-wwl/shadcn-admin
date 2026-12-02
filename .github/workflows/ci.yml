@@ -12,12 +12,14 @@ permissions:
 
 jobs:
   frontend-quality:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24.23.0
       - run: pnpm --version
@@ -25,23 +27,34 @@ jobs:
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm test:browser:install
-      - run: pnpm test
+      - run: pnpm test:coverage --reporter=junit --outputFile="$RUNNER_TEMP/frontend.xml"
       - run: pnpm build
-      - uses: actions/upload-artifact@v6
-        if: failure()
+      - name: Prepare sanitized frontend evidence
+        if: always()
+        run: |
+          mkdir -p acceptance
+          if [ -f "$RUNNER_TEMP/frontend.xml" ]; then
+            python3 scripts/junit-evidence.py acceptance/frontend-junit.xml "$RUNNER_TEMP/frontend.xml"
+          fi
+          if [ -f coverage/coverage-summary.json ]; then
+            cp coverage/coverage-summary.json acceptance/frontend-coverage.json
+          fi
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
         with:
-          name: frontend-browser-failures
-          path: |
-            src/**/__screenshots__/
-            .vitest-attachments/
+          name: frontend-evidence
+          path: acceptance/
           if-no-files-found: ignore
+          retention-days: 21
 
   backend-unit-integration:
-    runs-on: ubuntu-latest
-    timeout-minutes: 18
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '21'
@@ -49,84 +62,82 @@ jobs:
           cache-dependency-path: backend/pom.xml
       - run: ./mvnw -B -ntp clean verify
         working-directory: backend
-      - uses: actions/upload-artifact@v6
-        if: failure()
-        with:
-          name: backend-test-reports
-          path: backend/target/surefire-reports/
-          if-no-files-found: ignore
-
-  fullstack-e2e:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    env:
-      COMPOSE_PROJECT_NAME: shadcn-ci-${{ github.run_id }}-${{ github.run_attempt }}
-      SPRING_PROFILES_ACTIVE: demo
-      REGISTRATION_ENABLED: 'true'
-      ADMIN_EMAIL: ci-admin@example.invalid
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24.23.0
-      - name: Generate ephemeral test credentials
-        shell: bash
-        run: |
-          for variable in POSTGRES_PASSWORD ADMIN_PASSWORD APP_TOKEN_SECRET; do
-            value=$(openssl rand -hex 24)
-            echo "::add-mask::$value"
-            printf '%s=%s\n' "$variable" "$value" >> "$GITHUB_ENV"
-          done
-      - name: Install browser tooling
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm test:browser:install
-      - name: Build both Docker image targets
-        run: |
-          docker compose --profile mail config --quiet
-          docker compose --profile mail build
-      - name: Start and check the Compose stack
-        run: |
-          docker compose --profile mail up -d --wait
-          curl --fail --silent http://127.0.0.1:8080/healthz
-          curl --fail --silent http://127.0.0.1:8080/actuator/health/readiness
-          curl --fail --silent http://127.0.0.1:8080/actuator/health/liveness
-      - name: Test real browser workflows and local SMTP
-        run: pnpm test:e2e
-      - name: Verify persistence across a PostgreSQL and backend restart
-        shell: bash
-        run: |
-          snapshot() {
-            docker compose exec -T postgres psql -U shadcn -d shadcn -Atc \
-              "SELECT
-                (SELECT count(*) FROM users),
-                (SELECT count(*) FROM messages),
-                (SELECT count(*) FROM user_settings),
-                (SELECT md5(string_agg(id || ':' || title, ',' ORDER BY id)) FROM tasks);"
-          }
-          before=$(snapshot)
-          test -n "$before"
-          docker compose restart postgres backend
-          docker compose --profile mail up -d --wait
-          after=$(snapshot)
-          test "$before" = "$after"
-          curl --fail --silent http://127.0.0.1:8080/actuator/health/readiness
-      - name: Capture Compose logs
-        if: failure()
-        run: docker compose --profile mail logs --no-color > compose.log
-      - uses: actions/upload-artifact@v6
-        if: failure()
-        with:
-          name: fullstack-acceptance-failures
-          path: |
-            compose.log
-            playwright-report/
-            test-results/
-          if-no-files-found: ignore
-      - name: Stop the isolated Compose stack
+      - name: Prepare sanitized backend evidence
         if: always()
         run: |
-          if [ -n "$POSTGRES_PASSWORD" ]; then
-            docker compose --profile mail down
+          mkdir -p acceptance
+          if compgen -G 'backend/target/surefire-reports/TEST-*.xml' >/dev/null; then
+            python3 scripts/junit-evidence.py acceptance/backend-junit.xml backend/target/surefire-reports/TEST-*.xml
           fi
+          if [ -f backend/target/site/jacoco/jacoco.xml ]; then
+            cp backend/target/site/jacoco/jacoco.xml acceptance/backend-coverage.xml
+          fi
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: backend-evidence
+          path: acceptance/
+          if-no-files-found: ignore
+          retention-days: 21
+
+  fullstack-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [demo, production]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24.23.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:browser:install
+      - name: Test the isolated source deployment in a real browser
+        env:
+          ACCEPTANCE_PROFILE: ${{ matrix.mode }}
+        run: bash scripts/acceptance-stack.sh source "$ACCEPTANCE_PROFILE"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: stack-${{ matrix.mode }}-evidence
+          path: acceptance/
+          if-no-files-found: ignore
+          retention-days: 21
+
+  supply-chain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24.23.0
+      - name: Audit npm dependencies against the registry
+        run: bash scripts/audit-pnpm.sh acceptance
+      - name: Build the runtime image targets
+        if: success() || failure()
+        run: |
+          for image in frontend backend; do
+            docker build --platform linux/amd64 --target "$image" -t "shadcn-scan-$image" .
+          done
+      - name: Scan images and archive SBOMs
+        if: success() || failure()
+        run: |
+          bash scripts/install-trivy.sh "$RUNNER_TEMP/trivy"
+          export PATH="$RUNNER_TEMP/trivy:$PATH"
+          bash scripts/scan-distribution.sh acceptance shadcn-scan-frontend shadcn-scan-backend
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: supply-chain-evidence
+          path: acceptance/
+          if-no-files-found: ignore
+          retention-days: 21

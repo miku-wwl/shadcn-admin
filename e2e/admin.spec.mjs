@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { expect, test } from 'playwright/test'
+import { testAccount, writeApi } from './acceptance-api.mjs'
 
 const adminEmail = process.env.ADMIN_EMAIL
 const adminPassword = process.env.ADMIN_PASSWORD
@@ -403,7 +404,10 @@ test('an administrator can send and accept an invitation through Mailpit', async
     invitee.email,
     'Your Shadcn Admin invitation'
   )
-  expect(email).toContain('as manager')
+  expect(
+    email.includes('as manager'),
+    'Invitation retains the assigned role'
+  ).toBe(true)
   const acceptance = email.match(
     /\/accept-invitation#token=[A-Za-z0-9_-]{43}/
   )?.[0]
@@ -421,4 +425,26 @@ test('an administrator can send and accept an invitation through Mailpit', async
   expect(response.ok()).toBe(true)
   expect((await response.json()).role).toBe('manager')
   expect(errors).toEqual([])
+})
+
+test('signing into a different account clears the other tab’s authenticated view', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/sign-in')
+  await signIn(page, adminEmail, adminPassword)
+  await page.getByRole('link', { name: 'Users', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Add User' })).toBeVisible()
+  const account = testAccount('other-tab', 'cashier')
+  await writeApi(page.request, 'POST', '/users', account, 201)
+
+  const other = await context.newPage()
+  await other.goto('/sign-in')
+  await signIn(other, account.email, account.password)
+  await expect(
+    other.getByRole('heading', { name: 'Dashboard', exact: true })
+  ).toBeVisible()
+  await expect(page).toHaveURL(/\/sign-in\?/)
+  await expect(page.getByRole('button', { name: 'Add User' })).toHaveCount(0)
+  expect((await other.request.get('/api/v1/users')).status()).toBe(403)
 })

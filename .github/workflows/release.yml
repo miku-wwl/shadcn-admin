@@ -1,0 +1,187 @@
+name: Full-stack release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Full-stack version tag (vMAJOR.MINOR.PATCH)
+        required: true
+        default: v1.0.0
+        type: string
+      ci_run:
+        description: Successful Continuous Integration run for this exact main revision
+        required: true
+        type: string
+      publish:
+        description: Promote verified images and publish the stable release
+        type: boolean
+        default: false
+
+concurrency:
+  group: shadcn-admin-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    if: github.repository == 'miku-wwl/shadcn-admin' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    env:
+      TAG: ${{ inputs.version }}
+      CI_RUN: ${{ inputs.ci_run }}
+    outputs:
+      frontend: ${{ steps.images.outputs.frontend }}
+      backend: ${{ steps.images.outputs.backend }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify source, version and prerequisite CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-check.sh
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24.23.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:browser:install
+      - name: Build versioned OCI candidates
+        id: images
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          docker_config=$(mktemp -d)
+          echo "DOCKER_CONFIG=$docker_config" >> "$GITHUB_ENV"
+          export DOCKER_CONFIG="$docker_config"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for target in frontend backend; do
+            image="ghcr.io/$GITHUB_REPOSITORY-$target"
+            candidate="$image:rc-${TAG#v}-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            docker buildx build --platform linux/amd64 --target "$target" \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.version=${TAG#v}" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label org.opencontainers.image.licenses=MIT \
+              --label "org.opencontainers.image.description=Shadcn Admin full-stack $target" \
+              --provenance=false --sbom=false --tag "$candidate" --push \
+              --metadata-file "$RUNNER_TEMP/$target.json" .
+            digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' "$RUNNER_TEMP/$target.json")
+            ref="$image@$digest"
+            echo "$target=$ref" >> "$GITHUB_OUTPUT"
+            echo "SHADCN_${target^^}_IMAGE=$ref" >> "$GITHUB_ENV"
+          done
+      - name: Require anonymous access for promotion
+        if: inputs.publish
+        run: |
+          docker logout ghcr.io
+          for ref in "$SHADCN_FRONTEND_IMAGE" "$SHADCN_BACKEND_IMAGE"; do
+            available=false
+            for attempt in {1..18}; do
+              if docker buildx imagetools inspect "$ref" >/dev/null 2>&1; then available=true; break; fi
+              sleep 10
+            done
+            if [[ "$available" != true ]]; then
+              echo "::error::Candidate digest is unavailable without credentials. Verify GHCR package visibility."
+              exit 1
+            fi
+          done
+      - name: Verify clean-room deployment and restart by digest
+        run: bash scripts/acceptance-stack.sh images demo
+      - name: Verify production HTTPS by digest
+        run: bash scripts/acceptance-stack.sh images production
+      - name: Verify exact images and generate SBOMs
+        run: |
+          bash scripts/install-trivy.sh "$RUNNER_TEMP/trivy"
+          export PATH="$RUNNER_TEMP/trivy:$PATH"
+          bash scripts/scan-distribution.sh acceptance "$SHADCN_FRONTEND_IMAGE" "$SHADCN_BACKEND_IMAGE"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: release-candidate-evidence
+          path: acceptance/
+          if-no-files-found: ignore
+          retention-days: 21
+      - name: Clear registry credentials
+        if: always()
+        run: docker logout ghcr.io
+
+  publish:
+    if: inputs.publish
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+      packages: write
+    env:
+      TAG: ${{ inputs.version }}
+      CI_RUN: ${{ inputs.ci_run }}
+      SHADCN_FRONTEND_IMAGE: ${{ needs.candidate.outputs.frontend }}
+      SHADCN_BACKEND_IMAGE: ${{ needs.candidate.outputs.backend }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-candidate-evidence
+          path: acceptance/release
+      - name: Assemble sanitized release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/release-check.sh
+          gh run download "$CI_RUN" --repo "$GITHUB_REPOSITORY" --dir acceptance/ci
+          python3 scripts/release-bundle.py
+          (cd acceptance/assets && sha256sum --check --strict SHA256SUMS)
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: verified-release-assets
+          path: |
+            acceptance/assets/
+            acceptance/release-notes.md
+          retention-days: 21
+      - name: Promote the verified digests and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/release-check.sh
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d)
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          version=${TAG#v}
+          for ref in "$SHADCN_FRONTEND_IMAGE" "$SHADCN_BACKEND_IMAGE"; do
+            stable="${ref%@*}:$version"
+            if docker buildx imagetools inspect "$stable" > "$RUNNER_TEMP/stable-check" 2>&1; then
+              echo "::error::The versioned image already exists: $stable"
+              exit 1
+            elif ! grep -qi 'not found\|manifest unknown' "$RUNNER_TEMP/stable-check"; then
+              cat "$RUNNER_TEMP/stable-check" >&2
+              exit 1
+            fi
+          done
+          for ref in "$SHADCN_FRONTEND_IMAGE" "$SHADCN_BACKEND_IMAGE"; do
+            stable="${ref%@*}:$version"
+            docker buildx imagetools create --prefer-index=false --tag "$stable" "$ref"
+          done
+          docker logout ghcr.io
+          for ref in "$SHADCN_FRONTEND_IMAGE" "$SHADCN_BACKEND_IMAGE"; do
+            stable="${ref%@*}:$version"
+            actual=$(docker buildx imagetools inspect "$stable" --format '{{json .Manifest.Digest}}' | jq -er .)
+            [[ "$actual" == "${ref#*@}" ]]
+            docker pull --platform linux/amd64 "$stable"
+          done
+          gh release create "$TAG" acceptance/assets/* --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --draft --title "Shadcn Admin $TAG" --notes-file acceptance/release-notes.md
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,tagName
