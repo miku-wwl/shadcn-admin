@@ -14,6 +14,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -114,9 +115,16 @@ public class SecurityConfig {
         protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
                 throws ServletException, IOException {
             var authentication = SecurityContextHolder.getContext().getAuthentication();
-            if (authentication != null && authentication.getPrincipal() instanceof Identity identity
-                    && users.findById(identity.id()).filter(identity::isCurrent).isEmpty()) {
-                SessionAccess.clear(request);
+            if (authentication != null && authentication.getPrincipal() instanceof Identity identity) {
+                if (users.findById(identity.id()).filter(identity::isCurrent).isEmpty()) {
+                    SessionAccess.clear(request);
+                } else {
+                    // A tab may still display the previous account after the browser changes cookies.
+                    String expected = request.getHeader("X-Expected-Account");
+                    if (expected != null && !identity.getName().equals(expected)) {
+                        throw new AuthenticationCredentialsNotFoundException("Account changed.");
+                    }
+                }
             }
             chain.doFilter(request, response);
         }

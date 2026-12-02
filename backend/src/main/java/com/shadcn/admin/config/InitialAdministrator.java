@@ -46,10 +46,17 @@ class InitialAdministrator implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        if (environment.matchesProfiles("production") && !"https".equals(properties.publicUrl().getScheme())) {
-            throw new IllegalStateException("Set APP_PUBLIC_URL to the HTTPS origin for production.");
-        }
         directory.lockAdministration();
+        if (environment.matchesProfiles("production")) {
+            if (!"https".equals(properties.publicUrl().getScheme())) {
+                throw new IllegalStateException("Set APP_PUBLIC_URL to the HTTPS origin for production.");
+            }
+            if (environment.matchesProfiles("demo") || jdbc.sql("""
+                    SELECT EXISTS(SELECT 1 FROM installation_flags WHERE name = 'demo-v1')
+                    """).query(Boolean.class).single()) {
+                throw new IllegalStateException("Production requires a separate database without demo seed data.");
+            }
+        }
         int firstStart = jdbc.sql("INSERT INTO installation_flags(name) VALUES ('administrator') ON CONFLICT DO NOTHING")
                 .update();
         if (firstStart == 0 || users.activeAdministratorCount() > 0) {
@@ -57,10 +64,11 @@ class InitialAdministrator implements ApplicationRunner {
         }
         String email = properties.bootstrapEmail();
         String password = properties.bootstrapPassword();
-        if (!validator.validate(new Bootstrap(email, password)).isEmpty()) {
+        if (!validator.validate(new Bootstrap(email, password)).isEmpty()
+                || password.codePointCount(0, password.length()) < 16) {
             throw new IllegalStateException("Set ADMIN_EMAIL and an ADMIN_PASSWORD of at least 16 characters.");
         }
-        if (password.chars().distinct().count() < 8) {
+        if (password.codePoints().distinct().count() < 8) {
             throw new IllegalStateException("Use a stronger ADMIN_PASSWORD with at least eight distinct characters.");
         }
         var now = clock.instant();

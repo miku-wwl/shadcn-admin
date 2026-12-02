@@ -55,6 +55,7 @@ spring:
         auth: ${SMTP_AUTH:false}
         starttls.enable: ${SMTP_STARTTLS:false}
         starttls.required: ${SMTP_STARTTLS:false}
+        ssl.checkserveridentity: true
         connectiontimeout: 4000
         timeout: 4000
         writetimeout: 4000

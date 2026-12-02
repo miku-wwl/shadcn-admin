@@ -3,6 +3,7 @@ package com.shadcn.admin.tasks;
 import com.shadcn.admin.audit.AuditLog;
 import com.shadcn.admin.common.ApiProblem;
 import com.shadcn.admin.security.Identity;
+import com.shadcn.admin.users.UserDirectory;
 import java.time.Clock;
 import java.util.HashSet;
 import java.util.List;
@@ -22,12 +23,14 @@ class TaskService {
     private final TaskRepository tasks;
     private final JdbcClient jdbc;
     private final AuditLog audit;
+    private final UserDirectory users;
     private final Clock clock;
 
-    TaskService(TaskRepository tasks, JdbcClient jdbc, AuditLog audit, Clock clock) {
+    TaskService(TaskRepository tasks, JdbcClient jdbc, AuditLog audit, UserDirectory users, Clock clock) {
         this.tasks = tasks;
         this.jdbc = jdbc;
         this.audit = audit;
+        this.users = users;
         this.clock = clock;
     }
 
@@ -48,6 +51,7 @@ class TaskService {
     @Transactional
     public TaskView create(Identity actor, TaskCommands.Write fields) {
         validateTitle(fields.title());
+        users.lockCurrent(actor);
         lockIds();
         var task = tasks.save(new Task(nextId(Set.of()), fields, clock.instant()));
         audit.success(actor, "task.create", "task", task.id());
@@ -59,6 +63,7 @@ class TaskService {
         if (fields.title() != null) {
             validateTitle(fields.title());
         }
+        users.lockCurrent(actor);
         var task = lockTask(id);
         task.update(fields, clock.instant());
         audit.success(actor, "task.update", "task", id);
@@ -67,6 +72,7 @@ class TaskService {
 
     @Transactional
     public void delete(Identity actor, String id) {
+        users.lockCurrent(actor);
         tasks.delete(lockTask(id));
         audit.success(actor, "task.delete", "task", id);
     }
@@ -76,6 +82,7 @@ class TaskService {
         if (fields.status() == null && fields.label() == null && fields.priority() == null) {
             throw ApiProblem.invalid("status", "Supply a status, label or priority to update.");
         }
+        users.lockCurrent(actor);
         var now = clock.instant();
         for (var task : lockTasks(fields.ids())) {
             task.updateBulk(fields, now);
@@ -86,6 +93,7 @@ class TaskService {
 
     @Transactional
     public void bulkDelete(Identity actor, List<String> ids) {
+        users.lockCurrent(actor);
         for (var task : lockTasks(ids)) {
             tasks.delete(task);
             audit.success(actor, "task.delete", "task", task.id());
@@ -95,6 +103,7 @@ class TaskService {
 
     @Transactional
     public int importRows(Identity actor, List<TaskCsv.ImportRow> rows) {
+        users.lockCurrent(actor);
         lockIds();
         var explicit = rows.stream().map(TaskCsv.ImportRow::id).filter(id -> !id.isEmpty()).collect(Collectors.toSet());
         var existing = tasks.findAllById(explicit).stream().map(Task::id).collect(Collectors.toSet());

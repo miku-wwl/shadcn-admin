@@ -191,6 +191,7 @@ export function Chats() {
                     size='icon'
                     variant='ghost'
                     className='-ms-2 h-full sm:hidden'
+                    aria-label='Back to inbox'
                     onClick={() => setMobileOpen(false)}
                   >
                     <ArrowLeft className='rtl:rotate-180' />

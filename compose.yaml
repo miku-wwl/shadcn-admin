@@ -5,12 +5,16 @@ services:
     build:
       context: .
       target: frontend
+    environment:
+      TRUSTED_PROXY_CIDR: ${TRUSTED_PROXY_CIDR:-127.0.0.1/32}
     ports:
       - '127.0.0.1:${APP_PORT:-8080}:8080'
     depends_on:
       backend:
         condition: service_healthy
     restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
     stop_grace_period: 15s
     healthcheck:
       test:
@@ -54,6 +58,8 @@ services:
       postgres:
         condition: service_healthy
     restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
     stop_grace_period: 35s
     mem_limit: 768m
     healthcheck:
@@ -72,7 +78,7 @@ services:
     networks: [web, database]
 
   postgres:
-    image: postgres:17.11-bookworm
+    image: postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-shadcn}
       POSTGRES_USER: ${POSTGRES_USER:-shadcn}
@@ -94,7 +100,7 @@ services:
     networks: [database]
 
   mailpit:
-    image: axllent/mailpit:v1.29.2
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
     profiles: [mail]
     ports:
       - '127.0.0.1:${MAILPIT_PORT:-8025}:8025'

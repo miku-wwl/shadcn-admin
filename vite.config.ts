@@ -43,14 +43,16 @@ export default defineConfig({
       instances: [{ browser: 'chromium' }],
     },
     coverage: {
-      // include: ['src/**/*.{js,jsx,ts,tsx}'], // Uncomment to expand the report to all src/**/* so untested modules appear as 0% coverage.
+      include: ['src/**/*.{ts,tsx}'],
+      reporter: ['text-summary', 'json-summary', 'lcov'],
       exclude: [
+        '**/*.test.*',
+        '**/*.d.ts',
         'src/components/ui/**',
         'src/assets/**',
         'src/tanstack-table.d.ts',
         'src/routeTree.gen.ts',
         'src/test-utils/**',
-        'src/routes/**',
       ],
     },
   },

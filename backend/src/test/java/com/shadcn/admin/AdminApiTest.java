@@ -1,5 +1,9 @@
 package com.shadcn.admin;
 
+import com.shadcn.admin.common.ApiProblem;
+import com.shadcn.admin.security.Identity;
+import com.shadcn.admin.users.Role;
+import com.shadcn.admin.users.UserDirectory;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
 import java.net.URI;
@@ -29,6 +33,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -36,6 +41,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -54,7 +60,7 @@ class AdminApiTest {
     private static final String TOKEN_SECRET = UUID.randomUUID() + UUID.randomUUID().toString();
 
     @Container
-    static final PostgreSQLContainer DATABASE = new PostgreSQLContainer("postgres:17.11-bookworm");
+    static final PostgreSQLContainer DATABASE = new PostgreSQLContainer("postgres:17.12-bookworm");
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -68,6 +74,8 @@ class AdminApiTest {
     @LocalServerPort int port;
     @Autowired ObjectMapper json;
     @Autowired JdbcClient db;
+    @Autowired UserDirectory directory;
+    @Autowired TransactionTemplate transaction;
     @Autowired MockMvc mvc;
     @MockitoBean JavaMailSender mail;
     private final LinkedBlockingQueue<SimpleMailMessage> inbox = new LinkedBlockingQueue<>();
@@ -113,6 +121,59 @@ class AdminApiTest {
                 .andExpect(status().isForbidden());
         mvc.perform(post("/api/v1/tasks").with(csrf().asHeader()).contentType("application/json").content("{}"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void staleBrowserIdentityCannotReadOrWriteUnderTheCurrentCookie() throws Exception {
+        var root = admin();
+        var member = create(root, "cashier");
+        String csrf = member.client.csrfToken();
+        String rootId = id(root.get("/auth/me").expect(200));
+        var body = json.writeValueAsString(Map.of("items", List.of("documents")));
+        member.client.request("GET", "/auth/me", "", "application/json", null, rootId).expect(401);
+        member.client.request("PUT", "/settings/display", body, "application/json", csrf, rootId).expect(401);
+        assertThat(member.client.get("/settings/display").expect(200).json().path("items").get(0).asText())
+                .isEqualTo("recents");
+        member.client.request("PUT", "/settings/display", body, "application/json", csrf, member.id).expect(200);
+        assertThat(member.client.get("/settings/display").expect(200).json().path("items").get(0).asText())
+                .isEqualTo("documents");
+    }
+
+    @Test
+    void credentialVersionIsRevalidatedInsideWriteTransactions() throws Exception {
+        var root = admin();
+        var manager = create(root, "manager");
+        UUID id = UUID.fromString(manager.id);
+        long version = db.sql("SELECT auth_version FROM users WHERE id = :id")
+                .param("id", id).query(Long.class).single();
+        var original = new Identity(id, version, Role.manager);
+        transaction.executeWithoutResult(status -> assertThat(directory.lockCurrent(original).id()).isEqualTo(id));
+        root.patch("/users/" + manager.id, Map.of("role", "cashier")).expect(200);
+        assertThatThrownBy(() -> transaction.executeWithoutResult(status -> directory.lockCurrent(original)))
+                .isInstanceOfSatisfying(ApiProblem.class, problem -> assertThat(problem.status().value()).isEqualTo(401));
+    }
+
+    @Test
+    void passwordRulesCountUnicodeCharactersAndBcryptBytesSeparately() throws Exception {
+        var root = admin();
+        String symbol = new String(Character.toChars(0x1f600));
+        root.post("/users", userFields(email(), "short-unicode", symbol.repeat(6), "cashier")).expect(400);
+        root.post("/users", userFields(email(), "long-unicode", symbol.repeat(19), "cashier")).expect(400);
+        String address = email();
+        String password = symbol.repeat(18);
+        root.post("/users", userFields(address, "valid-unicode", password, "cashier")).expect(201);
+        new Client().login(address, password).expect(200);
+    }
+
+    @Test
+    void validationRejectsCharactersPostgresCannotStoreBeforeWriting() throws Exception {
+        var root = admin();
+        var fields = new java.util.HashMap<>(userFields(email(), "unicode-field", password(), "cashier"));
+        fields.put("firstName", "Example" + (char) 0);
+        assertThat(root.post("/users", fields).expect(400).json().path("errors").has("firstName")).isTrue();
+        String username = root.get("/auth/me").expect(200).json().path("username").asText();
+        assertThat(root.put("/settings/profile", Map.of("username", username, "bio", "Example" + (char) 0))
+                .expect(400).json().path("errors").has("bio")).isTrue();
     }
 
     @Test
@@ -509,11 +570,17 @@ class AdminApiTest {
         }
 
         Reply request(String method, String path, String body, String contentType, String token) throws Exception {
+            return request(method, path, body, contentType, token, null);
+        }
+
+        Reply request(String method, String path, String body, String contentType, String token, String expectedAccount)
+                throws Exception {
             var request = HttpRequest.newBuilder(url(path)).timeout(Duration.ofSeconds(15))
                     .method(method, body.isEmpty() ? HttpRequest.BodyPublishers.noBody()
                             : HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
             if (!body.isEmpty()) request.header("Content-Type", contentType);
             if (token != null) request.header("X-CSRF-TOKEN", token);
+            if (expectedAccount != null) request.header("X-Expected-Account", expectedAccount);
             return new Reply(http.send(request.build(), HttpResponse.BodyHandlers.ofString()));
         }
     }

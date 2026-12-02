@@ -15,3 +15,5 @@ playwright-report
 **/__screenshots__
 docs
 e2e
+scripts
+acceptance

@@ -36,6 +36,10 @@ public class UserDirectory {
         return users.findById(identity.id()).filter(identity::isCurrent).orElseThrow(Identity::expired);
     }
 
+    public User lockCurrent(Identity identity) {
+        return users.lockUser(identity.id()).filter(identity::isCurrent).orElseThrow(Identity::expired);
+    }
+
     public void checkUnique(String username, String email, UUID except) {
         UUID ignored = except == null ? NEW_USER : except;
         if (users.emailInUse(email, ignored)) {

@@ -1,9 +1,13 @@
 import axios, { type InternalAxiosRequestConfig } from 'axios'
 import type { FieldPath, FieldValues, UseFormReturn } from 'react-hook-form'
+import { useAuthStore } from '@/stores/auth-store'
 
 type Csrf = { headerName: string; token: string }
 type Problem = { detail?: string; errors?: Record<string, string> }
-type Request = InternalAxiosRequestConfig & { csrfRetried?: boolean }
+type Request = InternalAxiosRequestConfig & {
+  csrfRetried?: boolean
+  sessionRevision?: number
+}
 
 export class ApiError extends Error {
   constructor(
@@ -25,41 +29,71 @@ export const api = axios.create({
 
 let csrf: Promise<Csrf> | undefined
 let onUnauthorized: (() => void) | undefined
+let sessionRevision = 0
 
 export function onSessionExpired(handler: () => void) {
   onUnauthorized = handler
 }
 
 function getCsrf() {
-  csrf ??= api
-    .get<Csrf>('/auth/csrf')
-    .then(({ data }) => data)
-    .catch((error: unknown) => {
-      csrf = undefined
-      throw error
-    })
+  if (!csrf) {
+    const pending = api
+      .get<Csrf>('/auth/csrf')
+      .then(({ data }) => data)
+      .catch((error: unknown) => {
+        if (csrf === pending) csrf = undefined
+        throw error
+      })
+    csrf = pending
+  }
   return csrf
 }
 
-export function renewCsrf() {
+export function resetApiSession() {
+  sessionRevision++
   csrf = undefined
-  void getCsrf().catch(() => undefined)
 }
 
 function unsafe(method = 'get') {
   return !['get', 'head', 'options'].includes(method.toLowerCase())
 }
 
-api.interceptors.request.use(async (request) => {
+function checkSession(request?: Request) {
+  if (
+    request?.sessionRevision !== undefined &&
+    request.sessionRevision !== sessionRevision
+  ) {
+    throw new ApiError('Your session changed. Sign in to continue.', 401)
+  }
+}
+
+api.interceptors.request.use(async (request: Request) => {
+  checkSession(request)
+  if (request.sessionRevision === undefined) {
+    request.sessionRevision = sessionRevision
+    const account = useAuthStore.getState().auth.user?.id
+    if (
+      account &&
+      (!request.url?.startsWith('/auth/') ||
+        request.url === '/auth/logout' ||
+        request.url === '/auth/me')
+    ) {
+      request.headers.set('X-Expected-Account', account)
+    }
+  }
   if (unsafe(request.method)) {
     const { headerName, token } = await getCsrf()
+    checkSession(request)
     request.headers.set(headerName, token)
   }
   return request
 })
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    checkSession(response.config)
+    return response
+  },
   async (failure: unknown) => {
     if (failure instanceof ApiError) throw failure
     if (!axios.isAxiosError<Problem>(failure)) {
@@ -69,6 +103,7 @@ api.interceptors.response.use(
     const status = failure.response?.status ?? 0
     const detail = failure.response?.data?.detail
     const request = failure.config as Request | undefined
+    checkSession(request)
     if (
       status === 403 &&
       detail === 'Refresh the security token and try again.' &&
@@ -81,7 +116,7 @@ api.interceptors.response.use(
     }
 
     if (status === 401 && request?.url !== '/auth/login') {
-      csrf = undefined
+      resetApiSession()
       onUnauthorized?.()
     }
 

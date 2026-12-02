@@ -12,7 +12,7 @@ public class Passwords {
     private final String dummy = encoder.encode(java.util.UUID.randomUUID().toString());
 
     public String hash(String value) {
-        if (!encodable(value) || value.length() < MIN_LENGTH || value.isBlank()) {
+        if (!encodable(value) || value.codePointCount(0, value.length()) < MIN_LENGTH || value.isBlank()) {
             throw ApiProblem.invalid("password", "Use at least 12 characters and at most 72 UTF-8 bytes.");
         }
         return encoder.encode(value);
@@ -25,6 +25,7 @@ public class Passwords {
     }
 
     private static boolean encodable(String value) {
-        return value != null && value.indexOf(0) < 0 && value.getBytes(StandardCharsets.UTF_8).length <= 72;
+        return value != null && value.indexOf(0) < 0 && StandardCharsets.UTF_8.newEncoder().canEncode(value)
+                && value.getBytes(StandardCharsets.UTF_8).length <= 72;
     }
 }

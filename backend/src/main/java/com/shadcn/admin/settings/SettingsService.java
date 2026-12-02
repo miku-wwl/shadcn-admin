@@ -34,7 +34,7 @@ class SettingsService {
 
     @Transactional
     public Profile profile(Identity actor, ProfileInput input) {
-        var user = locked(actor);
+        var user = users.lockCurrent(actor);
         if (input.email() != null && (!user.isVerified() || !user.email().equalsIgnoreCase(input.email()))) {
             throw ApiProblem.invalid("email", "Choose the verified email address on your account.");
         }
@@ -43,6 +43,9 @@ class SettingsService {
             throw ApiProblem.invalid("username", "Enter a username of at least two characters.");
         }
         var bio = input.bio() == null ? "" : input.bio().strip();
+        if (bio.indexOf(0) >= 0) {
+            throw ApiProblem.invalid("bio", "The bio contains an invalid character.");
+        }
         if (!bio.isEmpty() && bio.length() < 4) {
             throw ApiProblem.invalid("bio", "Enter at least four characters or leave the bio empty.");
         }
@@ -114,16 +117,8 @@ class SettingsService {
         return save(actor, "display", input);
     }
 
-    private User locked(Identity actor) {
-        var user = users.locked(actor.id());
-        if (!actor.isCurrent(user)) {
-            throw Identity.expired();
-        }
-        return user;
-    }
-
     private <T> T save(Identity actor, String section, T input) {
-        var user = locked(actor);
+        var user = users.lockCurrent(actor);
         settings.write(user.id(), section, input);
         return input;
     }

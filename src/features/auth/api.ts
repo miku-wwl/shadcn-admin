@@ -1,6 +1,6 @@
 import { type QueryClient, queryOptions } from '@tanstack/react-query'
 import { useAuthStore, type AuthUser } from '@/stores/auth-store'
-import { api, ApiError, renewCsrf } from '@/lib/api-client'
+import { api, ApiError, resetApiSession } from '@/lib/api-client'
 
 type Credentials = { email: string; password: string }
 
@@ -45,12 +45,22 @@ export const sessionQuery = () =>
     },
   })
 
-export async function setSession(client: QueryClient, user: AuthUser | null) {
+export const sessionChanges =
+  typeof BroadcastChannel === 'function'
+    ? new BroadcastChannel('shadcn-admin-session')
+    : undefined
+
+export async function setSession(
+  client: QueryClient,
+  user: AuthUser | null,
+  notifyOtherTabs = true
+) {
+  resetApiSession()
   await client.cancelQueries()
   client.clear()
   useAuthStore.getState().auth.setUser(user)
   client.setQueryData(sessionQuery().queryKey, user)
-  renewCsrf()
+  if (notifyOtherTabs) sessionChanges?.postMessage(null)
 }
 
 const accountPaths = new Set([

@@ -63,7 +63,8 @@ class UserService {
         var email = UserDirectory.normalizeEmail(command.email());
         var username = text(command.username(), null, 2, "username");
         directory.checkUnique(username, email, null);
-        var user = users.saveAndFlush(new User(command.firstName().strip(), command.lastName().strip(), username, email,
+        var user = users.saveAndFlush(new User(text(command.firstName(), null, 1, "firstName"),
+                text(command.lastName(), null, 1, "lastName"), username, email,
                 command.phoneNumber().strip(), passwords.hash(command.password()), status, command.role(), clock.instant()));
         audit.success(actor, "user.create", "user", user.id());
         return UserView.from(user);
@@ -191,9 +192,7 @@ class UserService {
 
     private void lockAndRevalidate(Identity actor) {
         directory.lockAdministration();
-        if (!actor.isCurrent(directory.locked(actor.id()))) {
-            throw Identity.expired();
-        }
+        directory.lockCurrent(actor);
     }
 
     private User managed(Identity actor, UUID id) {

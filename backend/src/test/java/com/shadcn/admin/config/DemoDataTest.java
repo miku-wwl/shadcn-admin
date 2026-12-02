@@ -23,7 +23,7 @@ class DemoDataTest {
     private static final String PASSWORD = UUID.randomUUID() + "z7";
 
     @Container
-    static final PostgreSQLContainer DATABASE = new PostgreSQLContainer("postgres:17.11-bookworm");
+    static final PostgreSQLContainer DATABASE = new PostgreSQLContainer("postgres:17.12-bookworm");
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {

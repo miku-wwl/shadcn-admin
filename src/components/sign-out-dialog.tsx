@@ -20,10 +20,14 @@ export function SignOutDialog({ open, onOpenChange }: SignOutDialogProps) {
   async function handleSignOut() {
     setPending(true)
     try {
-      await authApi.logout().catch((error: unknown) => {
-        if (!(error instanceof ApiError) || error.status !== 401) throw error
-      })
-      await setSession(client, null)
+      const signedOut = await authApi.logout().then(
+        () => true,
+        (error: unknown) => {
+          if (!(error instanceof ApiError) || error.status !== 401) throw error
+          return false
+        }
+      )
+      await setSession(client, null, signedOut)
       onOpenChange(false)
       await navigate({
         to: '/sign-in',

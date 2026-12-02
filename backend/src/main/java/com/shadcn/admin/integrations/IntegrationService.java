@@ -32,10 +32,7 @@ class IntegrationService {
 
     @Transactional
     public Integration update(Identity actor, String id, boolean enabled) {
-        var user = users.locked(actor.id());
-        if (!actor.isCurrent(user)) {
-            throw Identity.expired();
-        }
+        users.lockCurrent(actor);
         int changed = jdbc.sql("""
                 INSERT INTO user_integrations(user_id, integration_id, enabled)
                 SELECT :user, id, :enabled FROM integrations WHERE id = :id
