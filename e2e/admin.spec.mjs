@@ -339,44 +339,81 @@ async function emailText(request, email, subject) {
   return (await response.json()).Text
 }
 
+async function submitAccountForm(page, buttonName, endpoint) {
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (reply) =>
+        reply.request().method() === 'POST' &&
+        new URL(reply.url()).pathname === `/api/v1/auth/${endpoint}`
+    ),
+    page.getByRole('button', { name: buttonName, exact: true }).click(),
+  ])
+  // Log only the status of an unexpected auth response.
+  if (response.status() !== 204) {
+    process.stdout.write(
+      `Account form ${endpoint} returned ${response.status()}\n`
+    )
+  }
+  expect(response.status()).toBe(204)
+}
+
 test('verifies email and resets a password through local SMTP and the browser', async ({
   page,
   request,
 }) => {
   const errors = await watch(page)
   const account = credentials()
-  await page.goto('/sign-up')
-  await page.getByLabel('Email', { exact: true }).fill(account.email)
-  await page.getByLabel('Password', { exact: true }).fill(account.password)
-  await page
-    .getByLabel('Confirm Password', { exact: true })
-    .fill(account.password)
-  await page.getByRole('button', { name: 'Create Account' }).click()
-  await expect(page).toHaveURL(/\/otp$/)
-  const otp = (
-    await emailText(request, account.email, 'Verify your Shadcn Admin email')
-  ).match(/\b[0-9]{6}\b/)?.[0]
-  expect(otp).toBeTruthy()
-  await page.getByLabel('Email', { exact: true }).fill(account.email)
-  await page.getByLabel('One-Time Password').fill(otp)
-  await page.getByRole('button', { name: 'Verify', exact: true }).click()
-  await expect(page).toHaveURL(/\/sign-in$/)
-  await page.getByRole('link', { name: 'Forgot password?' }).click()
-  await page.getByLabel('Email', { exact: true }).fill(account.email)
-  await page.getByRole('button', { name: 'Continue' }).click()
-  const reset = (
-    await emailText(request, account.email, 'Reset your Shadcn Admin password')
-  ).match(/\/reset-password#token=[A-Za-z0-9_-]{43}/)?.[0]
-  expect(reset).toBeTruthy()
-  await page.goto(reset)
+  await test.step('submit browser registration', async () => {
+    await page.goto('/sign-up')
+    await page.getByLabel('Email', { exact: true }).fill(account.email)
+    await page.getByLabel('Password', { exact: true }).fill(account.password)
+    await page
+      .getByLabel('Confirm Password', { exact: true })
+      .fill(account.password)
+    await submitAccountForm(page, 'Create Account', 'register')
+    await expect(page).toHaveURL(/\/otp$/)
+  })
+  const otp = await test.step('receive the verification email', async () => {
+    const code = (
+      await emailText(request, account.email, 'Verify your Shadcn Admin email')
+    ).match(/Your verification code is ([0-9]{6})\./)?.[1]
+    expect(Boolean(code)).toBe(true)
+    return code
+  })
+  await test.step('verify the email through the browser', async () => {
+    await page.getByLabel('Email', { exact: true }).fill(account.email)
+    await page.getByLabel('One-Time Password').fill(otp)
+    await submitAccountForm(page, 'Verify', 'otp/verify')
+    await expect(page).toHaveURL(/\/sign-in$/)
+  })
+  await test.step('request a password reset', async () => {
+    await page.getByRole('link', { name: 'Forgot password?' }).click()
+    await page.getByLabel('Email', { exact: true }).fill(account.email)
+    await submitAccountForm(page, 'Continue', 'forgot-password')
+  })
+  const reset =
+    await test.step('receive the password reset email', async () => {
+      const link = (
+        await emailText(
+          request,
+          account.email,
+          'Reset your Shadcn Admin password'
+        )
+      ).match(/\/reset-password#token=[A-Za-z0-9_-]{43}/)?.[0]
+      expect(Boolean(link)).toBe(true)
+      return link
+    })
   const changed = credentials().password
-  await page.getByLabel('New password', { exact: true }).fill(changed)
-  await page.getByLabel('Confirm password', { exact: true }).fill(changed)
-  await page.getByRole('button', { name: 'Set password' }).click()
-  await expect(page).toHaveURL(/\/sign-in$/)
-  await signIn(page, account.email, changed)
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
-  expect(errors).toEqual([])
+  await test.step('set the new password and sign in', async () => {
+    await page.goto(reset)
+    await page.getByLabel('New password', { exact: true }).fill(changed)
+    await page.getByLabel('Confirm password', { exact: true }).fill(changed)
+    await submitAccountForm(page, 'Set password', 'reset-password')
+    await expect(page).toHaveURL(/\/sign-in$/)
+    await signIn(page, account.email, changed)
+    await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+    expect(errors).toEqual([])
+  })
 })
 
 test('an administrator can send and accept an invitation through Mailpit', async ({

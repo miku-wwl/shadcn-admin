@@ -113,9 +113,14 @@ if [[ "$ACCEPTANCE_MODE" == demo ]]; then
   grep -qF 'Production requires a separate database without demo seed data.' "$fixtures/rejected-demo.log"
 else
   curl --silent --show-error --fail --cacert "$ACCEPTANCE_TLS_DIR/localhost.crt" "$APP_BASE_URL/healthz" >/dev/null
-  demo_rows="$(docker compose exec -T postgres psql -U shadcn -d shadcn -Atc +    "SELECT (SELECT count(*) FROM users WHERE demo) +
-      (SELECT count(*) FROM tasks WHERE demo) + (SELECT count(*) FROM sales_transactions WHERE demo) +
-      (SELECT count(*) FROM analytics_daily WHERE demo) + (SELECT count(*) FROM subscriptions WHERE demo)")"
+  demo_rows="$(docker compose exec -T postgres psql -U shadcn -d shadcn -At -v ON_ERROR_STOP=1 <<'SQL'
+SELECT (SELECT count(*) FROM users WHERE demo)
+     + (SELECT count(*) FROM tasks WHERE demo)
+     + (SELECT count(*) FROM sales_transactions WHERE demo)
+     + (SELECT count(*) FROM analytics_daily WHERE demo)
+     + (SELECT count(*) FROM subscriptions WHERE demo);
+SQL
+)"
   [[ "$demo_rows" == 0 ]]
 fi
 pnpm test:e2e

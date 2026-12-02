@@ -5,12 +5,18 @@ export default class EvidenceReporter {
   tests = []
 
   onTestEnd(test, result) {
+    const failedPhase = result.steps.find(
+      (step) => step.category === 'test.step' && step.error
+    )?.title
     this.tests.push({
       title: test.title,
       status: result.status,
       durationMs: result.duration,
+      failedPhase,
     })
-    process.stdout.write(`${result.status} ${test.title}\n`)
+    process.stdout.write(
+      `${result.status} ${test.title}${failedPhase ? ` at ${failedPhase}` : ''}\n`
+    )
   }
 
   onEnd(result) {
