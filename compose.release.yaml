@@ -2,7 +2,7 @@ name: shadcn-admin
 
 services:
   frontend:
-    image:
+    image: ${SHADCN_FRONTEND_IMAGE:-ghcr.io/miku-wwl/shadcn-admin-frontend:1.0.0}
     environment:
       TRUSTED_PROXY_CIDR: ${TRUSTED_PROXY_CIDR:-127.0.0.1/32}
     ports:
@@ -30,7 +30,7 @@ services:
     networks: [web]
 
   backend:
-    image:
+    image: ${SHADCN_BACKEND_IMAGE:-ghcr.io/miku-wwl/shadcn-admin-backend:1.0.0}
     environment:
       DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-shadcn}
       POSTGRES_USER: ${POSTGRES_USER:-shadcn}

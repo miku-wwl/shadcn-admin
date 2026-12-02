@@ -53,6 +53,7 @@ if [[ "$delivery" == images ]]; then
     docker pull --platform linux/amd64 "$ref"
   done
 else
+  docker compose -f "$root/compose.release.yaml" config --quiet
   # Build in the same Compose project that will start the images.
   docker compose build
 fi
