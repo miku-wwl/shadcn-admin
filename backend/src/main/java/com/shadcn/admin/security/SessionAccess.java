@@ -43,10 +43,6 @@ public class SessionAccess {
         }
     }
 
-    public void revoke(Identity identity) {
-        revoke(identity.getName());
-    }
-
     public void revoke(String principal) {
         jdbc.sql("DELETE FROM spring_session WHERE principal_name = :principal")
                 .param("principal", principal).update();

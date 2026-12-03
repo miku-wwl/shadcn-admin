@@ -2,7 +2,15 @@
 set -euo pipefail
 
 output="${1:?Supply evidence directory}"
-shift
+frontend="${2:?Supply frontend image}"
+backend="${3:?Supply backend image}"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+node="$(awk '$1 == "FROM" && $4 == "frontend-deps" {print $2}' "$root/Dockerfile")"
+jdk="$(awk '$1 == "FROM" && $4 == "backend-build" {print $2}' "$root/Dockerfile")"
+postgres="$(awk '$1 == "image:" && $2 ~ /^postgres:/ {print $2}' "$root/compose.release.yaml")"
+mailpit="$(awk '$1 == "image:" && $2 ~ /^axllent\/mailpit:/ {print $2}' "$root/compose.release.yaml")"
+[[ -n "$node" && -n "$jdk" && -n "$postgres" && -n "$mailpit" ]]
+
 mkdir -p "$output"
 cache="${TRIVY_CACHE_DIR:-$HOME/.cache/trivy}"
 trivy image --download-db-only --no-progress --quiet
@@ -11,10 +19,12 @@ cp "$cache/db/metadata.json" "$output/trivy-db.json"
 cp "$cache/java-db/metadata.json" "$output/trivy-java-db.json"
 
 failed=0
-for image in "$@"; do
+raw="$(mktemp)"
+trap 'rm -f -- "$raw"' EXIT
+for image in "frontend=$frontend" "backend=$backend" "postgres=$postgres" "mailpit=$mailpit" \
+  "node-build=$node" "jdk-build=$jdk"; do
   name="${image%%=*}"
   ref="${image#*=}"
-  raw="$(mktemp)"
   trivy image --skip-db-update --skip-java-db-update --no-progress --quiet --timeout 10m \
     --scanners vuln --pkg-types os,library --format json --output "$raw" "$ref"
   jq -e '.SchemaVersion and .Metadata and (.Results | length > 0)' "$raw" >/dev/null
@@ -52,6 +62,5 @@ for image in "$@"; do
       failed=1
     fi
   fi
-  rm -f -- "$raw"
 done
 exit "$failed"

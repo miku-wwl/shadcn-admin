@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { expect, test } from 'playwright/test'
-import { testAccount, writeApi } from './acceptance-api.mjs'
+import { submitSignIn, testAccount, writeApi } from './acceptance-api.mjs'
 
 const adminEmail = process.env.ADMIN_EMAIL
 const adminPassword = process.env.ADMIN_PASSWORD
@@ -59,12 +59,6 @@ async function watch(page, allow = new Map()) {
   return errors
 }
 
-async function signIn(page, email, password) {
-  await page.getByLabel('Email', { exact: true }).fill(email)
-  await page.getByLabel('Password', { exact: true }).fill(password)
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-}
-
 async function pick(dialog, field, option) {
   await dialog.getByRole('combobox', { name: field }).click()
   await dialog.page().getByRole('option', { name: option, exact: true }).click()
@@ -98,7 +92,7 @@ test('administrator and cashier use the same-origin API from the original pages'
   await test.step('authenticate and restore the session after refreshing a protected page', async () => {
     await page.goto('/tasks')
     await expect(page).toHaveURL(/\/sign-in\?/)
-    await signIn(page, adminEmail, adminPassword)
+    await submitSignIn(page, adminEmail, adminPassword)
     await expect(page).toHaveURL(/\/tasks\/?$/)
     await expect(
       page.getByRole('heading', { name: 'Tasks', exact: true })
@@ -203,7 +197,7 @@ test('administrator and cashier use the same-origin API from the original pages'
     const lowerErrors = await watch(lower)
     await test.step('enforce role restrictions and retain cashier task reads', async () => {
       await lower.goto('/sign-in-2')
-      await signIn(lower, cashier.email, cashier.password)
+      await submitSignIn(lower, cashier.email, cashier.password)
       await expect(
         lower.getByRole('heading', { name: 'Dashboard' })
       ).toBeVisible()
@@ -417,7 +411,7 @@ test('verifies email and resets a password through local SMTP and the browser', 
     await page.getByLabel('Confirm password', { exact: true }).fill(changed)
     await submitAccountForm(page, 'Set password', 'reset-password')
     await expect(page).toHaveURL(/\/sign-in$/)
-    await signIn(page, account.email, changed)
+    await submitSignIn(page, account.email, changed)
     await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
     expect(errors).toEqual([])
   })
@@ -430,7 +424,7 @@ test('an administrator can send and accept an invitation through Mailpit', async
   const errors = await watch(page)
   const invitee = credentials()
   await page.goto('/sign-in')
-  await signIn(page, adminEmail, adminPassword)
+  await submitSignIn(page, adminEmail, adminPassword)
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
   await page.getByRole('link', { name: 'Users', exact: true }).click()
   await page.getByRole('button', { name: 'Invite User', exact: true }).click()
@@ -463,7 +457,7 @@ test('an administrator can send and accept an invitation through Mailpit', async
     .fill(invitee.password)
   await page.getByRole('button', { name: 'Set password' }).click()
   await expect(page).toHaveURL(/\/sign-in$/)
-  await signIn(page, invitee.email, invitee.password)
+  await submitSignIn(page, invitee.email, invitee.password)
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
   const response = await page.context().request.get('/api/v1/auth/me')
   expect(response.ok()).toBe(true)
@@ -476,7 +470,7 @@ test('signing into a different account clears the other tab’s authenticated vi
   context,
 }) => {
   await page.goto('/sign-in')
-  await signIn(page, adminEmail, adminPassword)
+  await submitSignIn(page, adminEmail, adminPassword)
   await page.getByRole('link', { name: 'Users', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Add User' })).toBeVisible()
   const account = testAccount('other-tab', 'cashier')
@@ -484,7 +478,7 @@ test('signing into a different account clears the other tab’s authenticated vi
 
   const other = await context.newPage()
   await other.goto('/sign-in')
-  await signIn(other, account.email, account.password)
+  await submitSignIn(other, account.email, account.password)
   await expect(
     other.getByRole('heading', { name: 'Dashboard', exact: true })
   ).toBeVisible()

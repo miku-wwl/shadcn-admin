@@ -23,6 +23,10 @@ ci = Path("acceptance/ci")
 assets = Path("acceptance/assets")
 assets.mkdir(parents=True, exist_ok=False)
 prefix = f"shadcn-admin-{tag}"
+historical_review = (
+    f"https://github.com/{repository}/releases/download/v1.0.0/"
+    "shadcn-admin-v1.0.0-review-report.md"
+)
 
 
 def read_json(path):
@@ -37,14 +41,20 @@ for service, ref in refs.items():
     if not re.fullmatch(rf"ghcr\.io/{re.escape(repository)}-{service}@sha256:[0-9a-f]{{64}}", ref):
         raise SystemExit(f"Invalid {service} image evidence.")
 
-for mode in ("demo", "production"):
-    deployed = read_json(evidence / f"images-{mode}.json")
-    if (
-        deployed["result"] != "passed" or deployed["health"] != "UP"
-        or deployed["sourceRevision"] != source or deployed["postgresHostPort"]
-        or any(deployed[service] != ref for service, ref in refs.items())
-    ):
-        raise SystemExit(f"Image deployment evidence disagrees for {mode}.")
+def check_deployment(directory, mode, delivery, images):
+    deployed = read_json(directory / f"{delivery}-{mode}.json")
+    expected = {
+        "mode": mode, "delivery": delivery, "result": "passed", "health": "UP",
+        "sourceRevision": source, "postgresHostPort": False, **images,
+    }
+    if any(deployed.get(key) != value for key, value in expected.items()):
+        raise SystemExit(f"{delivery} deployment evidence disagrees for {mode}.")
+
+
+modes = ("demo", "production")
+for mode in modes:
+    check_deployment(evidence, mode, "images", refs)
+    check_deployment(ci / f"stack-{mode}-evidence", mode, "source", dict.fromkeys(refs, "source"))
 
 
 def junit(filename):
@@ -54,18 +64,19 @@ def junit(filename):
     return int(totals["tests"])
 
 
-def playwright(mode):
-    results = read_json(evidence / f"playwright-{mode}.json")
+def playwright(directory, mode):
+    results = read_json(directory / f"playwright-{mode}.json")
     if results["status"] != "passed" or not results["tests"] or any(
         test["status"] != "passed" for test in results["tests"]
     ):
-        raise SystemExit(f"Incomplete Playwright results for {mode}.")
+        raise SystemExit(f"Incomplete Playwright results in {directory} for {mode}.")
     return len(results["tests"])
 
 
 frontend_tests = junit(ci / "frontend-evidence/frontend-junit.xml")
 backend_tests = junit(ci / "backend-evidence/backend-junit.xml")
-demo_tests, production_tests = [playwright(mode) for mode in ("demo", "production")]
+demo_tests, production_tests = [playwright(evidence, mode) for mode in modes]
+source_demo, source_production = [playwright(ci / f"stack-{mode}-evidence", mode) for mode in modes]
 frontend_coverage = read_json(ci / "frontend-evidence/frontend-coverage.json")["total"]
 backend_counters = {
     counter.get("type"): (int(counter.get("covered")), int(counter.get("missed")))
@@ -103,8 +114,28 @@ for service, ref in refs.items():
     shutil.copyfile(sbom, assets / f"{prefix}-{service}-sbom.cdx.json")
 
 put(f"{prefix}-vulnerability-report.json", json.dumps(vulnerability_report, indent=2) + "\n")
-shutil.copyfile("docs/review-round-2.md", assets / f"{prefix}-review-report.md")
-shutil.copyfile(evidence / "openapi.json", assets / f"{prefix}-openapi.json")
+openapi = evidence / "openapi.json"
+if openapi.read_bytes() != Path("docs/openapi.json").read_bytes():
+    raise SystemExit("The image deployment OpenAPI does not match this revision.")
+api_operations = sum(len(operations) for operations in read_json(openapi)["paths"].values())
+shutil.copyfile(openapi, assets / f"{prefix}-openapi.json")
+
+scan_summary = (
+    "Both application runtime image scans reported zero Critical or High findings. "
+    "The npm production audit and the database and Mailpit service-package gates passed. "
+    "The companion and build-image reports retain findings for applicability review."
+)
+put(
+    f"{prefix}-review-report.md",
+    f"# Security verification for {tag}\n\n"
+    f"Revision `{source}`. This report summarizes the automated evidence for this release.\n\n"
+    f"{scan_summary} See the accompanying vulnerability report and CycloneDX SBOMs.\n\n"
+    "The source and image acceptance suites exercise authorization, session revocation and isolation, "
+    "account email, restart persistence and production HTTPS. "
+    f"[Source CI]({ci_url}) · [Release workflow]({release_run_url})\n\n"
+    f"Read the [security model and limitations](https://github.com/{repository}/blob/{source}/docs/security.md) "
+    f"and the [historical Round 2 source review]({historical_review}).\n",
+)
 
 image_refs = {}
 compose = Path("compose.release.yaml").read_text(encoding="utf-8")
@@ -142,19 +173,21 @@ with ZipFile(assets / f"{prefix}-deployment.zip", "w", compression=ZIP_DEFLATED)
         deployment.write(file, arcname=file)
 
 stats = (
-    f"- Frontend: {frontend_tests} tests, {frontend_coverage['lines']['pct']}% line and "
+    f"- Frontend passed {frontend_tests} tests with {frontend_coverage['lines']['pct']}% line and "
     f"{frontend_coverage['branches']['pct']}% branch coverage.\n"
-    f"- Backend: {backend_tests} tests, {backend_pct('LINE'):.2f}% line and "
+    f"- Backend passed {backend_tests} tests with {backend_pct('LINE'):.2f}% line and "
     f"{backend_pct('BRANCH'):.2f}% branch coverage.\n"
-    f"- Image-only Playwright: {demo_tests} demo tests and {production_tests} HTTPS production tests.\n"
-    "- Both application runtime image scans reported zero Critical or High findings. See the separate companion and build-image results.\n"
+    f"- Playwright passed {source_demo} demo and {source_production} HTTPS production tests against source builds.\n"
+    f"- Playwright passed {demo_tests} demo and {production_tests} HTTPS production tests against image digests.\n"
+    f"- The generated OpenAPI matched the checked-in contract across {api_operations} operations.\n"
+    f"- {scan_summary}\n"
 )
 put(
     f"{prefix}-acceptance-report.md",
     f"# Release acceptance for {tag}\n\nRevision `{source}`. The published images were pulled by digest "
     f"and tested through isolated Compose projects. The production check used a real TLS listener and "
     f"a dedicated temporary database. [Source CI]({ci_url}) · [Release workflow]({release_run_url})\n\n"
-    f"{stats}\n{Path('docs/acceptance-report.md').read_text(encoding='utf-8')}",
+    f"{stats}",
 )
 
 manifest_name = f"{prefix}-release-manifest.json"

@@ -45,4 +45,4 @@ The review uses OWASP ASVS and API Security Top 10 for guidance. Verification co
 
 Trivy scans the frontend and backend runtime images by image reference and generates CycloneDX SBOMs. The release gate requires zero Critical and High findings in both application runtime image reports and the npm production dependency report. The complete npm, database, Mailpit and build-image reports remain visible for applicability review and operator maintenance. The frontend SBOM inventories the Nginx image packages. The separate frozen-lockfile audit inventories JavaScript dependencies bundled into static assets.
 
-See [review findings](review-round-2.md), [OWASP ASVS](https://github.com/OWASP/ASVS/) and the [OWASP API Security Top 10](https://api-security.owasp.org/editions/2023/en/0x00-header/).
+See the [v1.0.0 review findings](https://github.com/miku-wwl/shadcn-admin/releases/download/v1.0.0/shadcn-admin-v1.0.0-review-report.md), [OWASP ASVS](https://github.com/OWASP/ASVS/) and the [OWASP API Security Top 10](https://api-security.owasp.org/editions/2023/en/0x00-header/).

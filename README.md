@@ -1,31 +1,12 @@
 # Shadcn Admin
 
-Shadcn Admin is an administration platform with the original React and Shadcn UI dashboard, a Spring Boot REST API, and PostgreSQL. It includes account administration, task tracking, private chat, user preferences, and audit history. The frontend retains the original routes, responsive layouts, RTL, and theme controls.
+This full-stack fork of Shadcn Admin pairs the original React and Shadcn UI dashboard with a Spring Boot REST API and PostgreSQL. It includes account administration, task tracking, private chat, user preferences, and audit history. The frontend retains the original routes, responsive layouts, RTL, and theme controls.
 
 ![Running demo dashboard in Chromium](docs/screenshots/dashboard.png)
 
 [Sign-in](docs/screenshots/sign-in.png) · [Users](docs/screenshots/users.png) · [Tasks](docs/screenshots/tasks.png) · [Chats](docs/screenshots/chats.png) · [Settings](docs/screenshots/settings.png) · [Integrations](docs/screenshots/integrations.png) · [Dark mode](docs/screenshots/dashboard-dark.png) · [Mobile chat](docs/screenshots/chats-mobile.png)
 
-```mermaid
-flowchart LR
-    Browser -->|Same-origin HTTPS or local HTTP| Nginx
-    Nginx -->|Static Vite build| Browser
-    Nginx -->|/api/v1| SpringBoot[Spring Boot]
-    SpringBoot -->|JPA, JDBC, Flyway, sessions| PostgreSQL
-    SpringBoot -->|Account email| SMTP[SMTP or local Mailpit]
-```
-
-## Stack and repository
-
-| Location                                | Purpose                                                                                           |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `src/`                                  | React 19, TypeScript, Vite, Tailwind, Shadcn UI, TanStack Router, Query and Table                 |
-| `backend/`                              | Java 21, Spring Boot 4.0.10, Spring Security, Spring Session JDBC, JPA, OpenAPI and Maven Wrapper |
-| `backend/src/main/resources/db/`        | PostgreSQL 17.12, Flyway migrations and optional demo seed                                        |
-| `Dockerfile`, `compose.yaml`, `deploy/` | Frontend and backend container builds, PostgreSQL, Mailpit and Nginx                              |
-| `e2e/`, `.github/workflows/ci.yml`      | Playwright workflows and GitHub Actions checks                                                    |
-
-[Architecture](docs/architecture.md) · [API contracts](docs/api.md) · [OpenAPI JSON](docs/openapi.json) · [Security and role matrix](docs/security.md) · [Acceptance evidence](docs/acceptance-report.md)
+[Architecture](docs/architecture.md) · [API contracts](docs/api.md) · [OpenAPI JSON](docs/openapi.json) · [Security and role matrix](docs/security.md)
 
 ## Deploy prebuilt images
 
@@ -113,18 +94,7 @@ Enable `OPENAPI_ENABLED=true` for development Compose to open [Swagger UI](http:
 
 ## Authentication and roles
 
-Spring Security validates BCrypt passwords and gives the browser an HttpOnly SameSite=Lax cookie. The PostgreSQL-backed session expires after 30 minutes of inactivity. The frontend restores the current user through `/auth/me` and acquires a CSRF token before a write. Logout invalidates the session. Role, status, password and email changes revoke existing sessions and are revalidated on protected requests.
-
-| Capability                                             | Superadmin          | Admin                 | Manager | Cashier |
-| ------------------------------------------------------ | ------------------- | --------------------- | ------- | ------- |
-| Dashboard, own settings, member chats                  | Yes                 | Yes                   | Yes     | Yes     |
-| Read tasks and export CSV                              | Yes                 | Yes                   | Yes     | Yes     |
-| Write, import and bulk edit tasks                      | Yes                 | Yes                   | Yes     |         |
-| Read the user directory                                | Yes                 | Yes                   | Yes     |         |
-| Create and manage users                                | All permitted roles | Managers and cashiers |         |         |
-| Manage own integration preferences and read audit logs | Yes                 | Yes                   |         |         |
-
-Users with pending, inactive or suspended accounts cannot sign in. The last active superadmin is protected by a database transaction lock. When enabled, public registration assigns cashier privileges after email verification. Invitation links preserve the role granted by the inviter.
+Sign-in uses BCrypt and server-side sessions in PostgreSQL. Public signup, when enabled, grants cashier privileges after email verification. Invitations use the role chosen by the inviter. See the [security model and four-role access matrix](docs/security.md).
 
 ## Tests and CI
 
@@ -141,9 +111,16 @@ cd backend
 cd ..
 ```
 
-Use `pnpm.cmd` and `mvnw.cmd` in PowerShell. Testcontainers uses the local Docker Engine and clean PostgreSQL databases. For the full-stack browser tests, start a local demo stack with Mailpit and signup enabled. Export the same test `ADMIN_EMAIL` and `ADMIN_PASSWORD` to the shell, then run `pnpm test:e2e`. The tests create records. Use an isolated development database. They use `APP_BASE_URL` and `MAILPIT_URL` when the ports differ from the defaults.
+Use `pnpm.cmd` and `mvnw.cmd` in PowerShell. Testcontainers uses the local Docker Engine and clean PostgreSQL databases. On Linux, the full-stack scripts build the source, create temporary Compose projects, and run the browser checks with independent demo and HTTPS production databases.
 
-[Continuous Integration](https://github.com/miku-wwl/shadcn-admin/actions/workflows/ci.yml) runs frontend and backend checks, Compose demo and HTTPS production checks, browser session and persistence verification, and dependency and image scans. Successful and failed runs can archive sanitized evidence. The [release workflow](https://github.com/miku-wwl/shadcn-admin/actions/workflows/release.yml) tests candidate image digests in an isolated directory before promotion.
+```bash
+bash scripts/acceptance-stack.sh source demo
+bash scripts/acceptance-stack.sh source production
+```
+
+For an existing isolated demo stack, enable Mailpit and signup, then export its test `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `APP_BASE_URL` and `MAILPIT_URL` before running `pnpm test:e2e`. Set `SCREENSHOT_DIR` to a temporary directory and run `node e2e/capture.mjs` to capture real screens from that demo. The capture script requires an `@example.invalid` test administrator.
+
+[Continuous Integration](https://github.com/miku-wwl/shadcn-admin/actions/workflows/ci.yml) archives sanitized test and supply-chain evidence. The [release workflow](https://github.com/miku-wwl/shadcn-admin/actions/workflows/release.yml) takes a new version and the successful CI run ID for the exact `main` commit. Run with `publish=false` to validate a candidate. With `publish=true`, the workflow verifies the candidate by digest before promoting it, then assembles the deployment ZIP, checksums and release evidence. The original [v1.0.0 acceptance report](https://github.com/miku-wwl/shadcn-admin/releases/download/v1.0.0/shadcn-admin-v1.0.0-acceptance-report.md) accompanies the first full-stack release.
 
 ## Persistence and troubleshooting
 
@@ -160,8 +137,6 @@ Flyway applies numbered migrations before Hibernate validates the schema. The `p
 This project uses Shadcn UI components, but some have been slightly modified for better RTL (Right-to-Left) support and other improvements. These customized components differ from the original Shadcn UI versions.
 
 If you want to update components using the Shadcn CLI (e.g., `npx shadcn@latest add <component>`), it's generally safe for non-customized components. For the listed customized ones, you may need to manually merge changes to preserve the project's modifications and avoid overwriting RTL support or other updates.
-
-> If you don't require RTL support, you can safely update the 'RTL Updated Components' via the Shadcn CLI, as these changes are primarily for RTL compatibility. The 'Modified Components' may have other customizations to consider.
 
 ### Modified Components
 
@@ -182,41 +157,8 @@ If you want to update components using the Shadcn CLI (e.g., `npx shadcn@latest 
 - sidebar
 - switch
 
-**Notes:**
-
-- **Modified Components**: These have general updates, potentially including RTL adjustments.
-- **RTL Updated Components**: These have specific changes for RTL language support (e.g., layout, positioning).
-- For implementation details, check the source files in `src/components/ui/`.
-- All other Shadcn UI components in the project are standard and can be safely updated via the CLI.
-
 </details>
-
-## Sponsoring this project ❤️
-
-If you find this project helpful or use this in your own work, consider [sponsoring me](https://github.com/sponsors/satnaing) to support development and maintenance. You can [buy me a coffee](https://buymeacoffee.com/satnaing) as well. Don’t worry, every penny helps. Thank you! 🙏
-
-For questions or sponsorship inquiries, feel free to reach out at [satnaingdev@gmail.com](mailto:satnaingdev@gmail.com).
-
-### Current Sponsors
-
-<table>
-  <tr>
-    <td align="center" width="140">
-      <a href="https://www.shadcnblocks.com/admin-dashboard">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset=".github/assets/sponsors/shadcnblocks-white.svg">
-          <img src=".github/assets/sponsors/shadcnblocks.svg" alt="" height="64">
-        </picture>
-        <br>
-        <b>Shadcnblocks</b>
-      </a>
-    </td>
-    <td align="center" width="140">
-      <a href="mailto:satnaingdev@gmail.com?subject=shadcn-admin%20sponsorship">Your logo here</a>
-    </td>
-  </tr>
-</table>
 
 ## Attribution and license
 
-The original [Shadcn Admin frontend](https://github.com/satnaing/shadcn-admin) was created by [@satnaing](https://github.com/satnaing). See the [MIT license](LICENSE) and existing upstream notices.
+The original [Shadcn Admin frontend](https://github.com/satnaing/shadcn-admin) was created by [@satnaing](https://github.com/satnaing). See the [MIT license](LICENSE) and the [upstream changelog retained at the v1.0.0 source revision](https://github.com/miku-wwl/shadcn-admin/blob/17638ab122cb1ce8895ddd814d2f32eada59162d/CHANGELOG.md).

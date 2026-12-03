@@ -1,7 +1,12 @@
 import { AxiosError, type AxiosResponse } from 'axios'
 import { afterEach, expect, test, vi } from 'vitest'
 import { useAuthStore } from '@/stores/auth-store'
-import { api, onSessionExpired, resetApiSession } from './api-client'
+import {
+  api,
+  errorMessage,
+  onSessionExpired,
+  resetApiSession,
+} from './api-client'
 
 const defaultAdapter = api.defaults.adapter
 
@@ -10,6 +15,100 @@ afterEach(() => {
   useAuthStore.getState().auth.reset()
   onSessionExpired(() => undefined)
   resetApiSession()
+})
+
+test.each([
+  {
+    name: 'a server detail',
+    data: { detail: 'Validation failed' },
+    message: 'Validation failed',
+    userMessage: 'Validation failed',
+  },
+  {
+    name: 'a field error',
+    data: {
+      detail: 'Enter a valid email',
+      errors: { email: 'Invalid address' },
+    },
+    message: 'Enter a valid email',
+    userMessage: 'email: Invalid address',
+  },
+  {
+    name: 'an empty detail',
+    data: { detail: '' },
+    message: 'The request could not be completed.',
+    userMessage: 'The request could not be completed.',
+  },
+  {
+    name: 'a missing detail',
+    data: {},
+    message: 'The request could not be completed.',
+    userMessage: 'The request could not be completed.',
+  },
+])('maps an API problem with $name', async ({ data, message, userMessage }) => {
+  api.defaults.adapter = async (config) => {
+    throw new AxiosError('HTTP error', 'ERR_BAD_REQUEST', config, undefined, {
+      config,
+      data,
+      headers: {},
+      status: 422,
+      statusText: 'Unprocessable Content',
+    })
+  }
+
+  const failure = await api.get('/auth/me').catch((error: unknown) => error)
+  expect(failure).toMatchObject({
+    name: 'ApiError',
+    status: 422,
+    message,
+    fields: data.errors ?? {},
+  })
+  expect(errorMessage(failure)).toBe(userMessage)
+})
+
+test.each([
+  {
+    name: 'a network failure',
+    cause: new AxiosError('Network internals', 'ERR_NETWORK'),
+    message: 'The server is unavailable. Try again.',
+  },
+  {
+    name: 'an unknown transport failure',
+    cause: new Error('Transport internals'),
+    message: 'The request could not be completed.',
+  },
+])('provides a safe message for $name', async ({ cause, message }) => {
+  api.defaults.adapter = async () => {
+    throw cause
+  }
+  await expect(api.get('/auth/me')).rejects.toMatchObject({
+    name: 'ApiError',
+    status: 0,
+    message,
+  })
+})
+
+test('a 204 response completes successfully', async () => {
+  api.defaults.adapter = async (config) => {
+    if (config.url === '/auth/csrf') {
+      return {
+        config,
+        headers: {},
+        status: 200,
+        statusText: 'OK',
+        data: { headerName: 'X-CSRF-TOKEN', token: 'test-token' },
+      }
+    }
+    expect(config.headers.get('X-CSRF-TOKEN')).toBe('test-token')
+    return {
+      config,
+      headers: {},
+      status: 204,
+      statusText: 'No Content',
+      data: '',
+    }
+  }
+  await expect(api.delete('/tasks/1')).resolves.toMatchObject({ status: 204 })
 })
 
 test('a one-time CSRF retry retains the account expected by the original request', async () => {

@@ -6,7 +6,6 @@ on:
       version:
         description: Full-stack version tag (vMAJOR.MINOR.PATCH)
         required: true
-        default: v1.0.0
         type: string
       ci_run:
         description: Successful Continuous Integration run for this exact main revision
@@ -101,7 +100,7 @@ jobs:
         run: |
           bash scripts/install-trivy.sh "$RUNNER_TEMP/trivy"
           export PATH="$RUNNER_TEMP/trivy:$PATH"
-          bash scripts/scan-distribution.sh acceptance "$SHADCN_FRONTEND_IMAGE" "$SHADCN_BACKEND_IMAGE"
+          bash scripts/scan-images.sh acceptance "$SHADCN_FRONTEND_IMAGE" "$SHADCN_BACKEND_IMAGE"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:

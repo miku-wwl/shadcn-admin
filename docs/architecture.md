@@ -2,6 +2,14 @@
 
 The root Vite frontend talks to `/api/v1` through Nginx in Compose and through the Vite server proxy during development. React Hook Form and Zod handle forms, TanStack Query owns server data, and Zustand keeps the current user in memory. TanStack Table keeps sorting, filtering, pagination and faceting client-side using stable entity IDs.
 
+```mermaid
+flowchart LR
+    Browser <-->|Same-origin SPA and API| Nginx
+    Nginx <-->|/api/v1| SpringBoot[Spring Boot]
+    SpringBoot <-->|JPA, JDBC, Flyway, sessions| PostgreSQL
+    SpringBoot -->|Account email| SMTP[SMTP or local Mailpit]
+```
+
 ## Application and storage
 
 Spring MVC controllers accept request DTOs and delegate to transactional services in the auth, users, tasks, dashboard, chats, integrations, settings, notifications and audit packages. JPA maps the user and task entities. JdbcClient handles session-adjacent data, aggregations, settings and chat queries. Flyway owns the schema. Hibernate validates mappings at startup with Open Session in View disabled.
